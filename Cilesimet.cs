@@ -160,21 +160,23 @@ sealed class Tray : ApplicationContext
     readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
     readonly MenuItem pause;
     SettingsWindow window;
-    bool pin;
+    bool pin, wasPaused;
 
     public Settings Settings { get; private set; }
 
-    public Tray(Process guard, WaitHandle asked, bool open, bool pin)
+    public static readonly Icon ProgramIcon = new Icon(new MemoryStream(Preview.IconFile()));
+
+    public Tray(Process guard, WaitHandle asked, WaitHandle leave, bool open, bool pin)
     {
         this.pin = pin;
         Settings = Settings.Load();
-        pause = new MenuItem("Pauzë", delegate { Paused = !Paused; });
+        pause = new MenuItem("Pauzë\tCtrl+Alt+F12", delegate { Paused = !Paused; });
         icon.ContextMenu = new ContextMenu(new[]
         {
             new MenuItem("Cilësimet…", delegate { Open(); }) { DefaultItem = true },
             pause,
             new MenuItem("-"),
-            new MenuItem("Mbyll\tCtrl+Alt+F12", delegate { ExitThread(); })
+            new MenuItem("Dil krejt nga programi", delegate { ExitThread(); })
         });
         icon.Text = "Kursori i butë";
         icon.MouseClick += (sender, e) =>
@@ -185,9 +187,10 @@ sealed class Tray : ApplicationContext
             }
         };
         Apply();
+        icon.Icon = new Icon(ProgramIcon, SystemInformation.SmallIconSize);
         icon.Visible = true;
 
-        hotkey = new HotkeyWindow(ExitThread, Open, asked);
+        hotkey = new HotkeyWindow(() => Paused = !Paused, Open, ExitThread, asked, leave);
         SystemEvents.UserPreferenceChanged += PreferenceChanged;
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
 
@@ -195,7 +198,10 @@ sealed class Tray : ApplicationContext
         watch.Interval = 1000;
         watch.Tick += delegate
         {
-            if (guard.HasExited || !glider.Alive)
+            // edhe pauza duhet ta kete kthyer kursorin normal brenda nje sekonde
+            bool stuck = Paused && wasPaused && glider.Hiding;
+            wasPaused = Paused;
+            if (guard.HasExited || !glider.Alive || stuck)
             {
                 ExitThread();
             }
@@ -228,19 +234,11 @@ sealed class Tray : ApplicationContext
 
     public void Reset() { Settings = new Settings(); }
 
-    /// <summary>Cilesimet kane ndryshuar: i merr kursori dhe ikona.</summary>
+    /// <summary>Cilesimet kane ndryshuar: i merr kursori i gjalle.</summary>
     public void Apply()
     {
         glider.Apply(Settings);
-        Icon old = icon.Icon;
-        icon.Icon = Preview.Icon(Settings, SystemInformation.SmallIconSize.Width);
-        if (old != null)
-        {
-            Native.DestroyIcon(old.Handle);
-        }
     }
-
-    public void Quit() { ExitThread(); }
 
     void Open()
     {
@@ -278,6 +276,8 @@ static class Preview
 {
     static readonly Shape[] shapes = Shape.All();
 
+    public static bool IsResize(int kind) { return shapes[kind].Resize; }
+
     /// <summary>Vendos figuren me qender te (x, y) mbi ate qe eshte tashme ne figure.</summary>
     public static void Draw(Bitmap image, int kind, Settings s, double scale, int x, int y)
     {
@@ -294,7 +294,7 @@ static class Preview
         Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
         var behind = new Snapshot { Width = width, Height = height, Pixels = (int[])pixels.Clone() };
         // shigjeta e ka piken e klikimit ne cep, ndaj qendra e pamjes matet nga mesi i figures (15, 15)
-        double middle = kind == 0 ? 11.5 : 15, middleY = kind == 0 ? 11.5 : 15;
+        double middle = kind == 0 ? 11.5 : 15, middleY = middle;
         var pose = new Pose { X = x + (shape.HotX - middle) * scale, Y = y + (shape.HotY - middleY) * scale, Scale = scale };
         var drawn = new int[side * side];
         glass.Render(shape, shape, 1, pose, behind, drawn, side);
@@ -328,50 +328,115 @@ static class Preview
         }
     }
 
-    public static Icon Icon(Settings s, int size)
+    /// <summary>Ikona e programit ne çdo madhesi, si skedar .ico: e njejta prane ores, ne shirit dhe te skedari.</summary>
+    public static byte[] IconFile()
     {
-        using (var small = Picture(s, size))
+        int[] sizes = { 16, 20, 24, 32, 40, 48, 64, 256 };
+        var pictures = new List<byte[]>();
+        foreach (int size in sizes)
         {
-            return System.Drawing.Icon.FromHandle(small.GetHicon());
+            using (Bitmap picture = Badge(size))
+            using (var memory = new MemoryStream())
+            {
+                picture.Save(memory, ImageFormat.Png);
+                pictures.Add(memory.ToArray());
+            }
         }
+        var file = new MemoryStream();
+        var w = new BinaryWriter(file);
+        w.Write((short)0);
+        w.Write((short)1);
+        w.Write((short)sizes.Length);
+        int at = 6 + 16 * sizes.Length;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            w.Write((byte)sizes[i]); // 256 shkruhet si 0
+            w.Write((byte)sizes[i]);
+            w.Write((short)0);
+            w.Write((short)1);
+            w.Write((short)32);
+            w.Write(pictures[i].Length);
+            w.Write(at);
+            at += pictures[i].Length;
+        }
+        foreach (byte[] picture in pictures)
+        {
+            w.Write(picture);
+        }
+        return file.ToArray();
     }
 
-    /// <summary>Shigjeta e stilit te zgjedhur, e lexueshme edhe ne 16 pika.</summary>
-    public static Bitmap Picture(Settings s, int size)
+    /// <summary>Shigjete e bardhe mbi nje katror blu-vjollce; ne madhesi te vogla shigjeta ze me shume vend, qe te lexohet.</summary>
+    static Bitmap Badge(int size)
     {
-        int large = size * 4;
-        var small = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
+        const int Fine = 8; // vizatohet me e madhe dhe zvogelohet, per buze te lemuara
+        int large = size >= 256 ? size * 2 : size * Fine;
+        var badge = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
         using (var image = new Bitmap(large, large, PixelFormat.Format32bppPArgb))
         {
-            var icon = new Settings { Look = s.Look == Look.Own ? Look.White : s.Look, Color = s.Color, Density = 15, Shadow = 0 };
             using (var g = Graphics.FromImage(image))
-            using (var sky = new LinearGradientBrush(new Rectangle(0, 0, large, large), Color.FromArgb(120, 200, 255), Color.FromArgb(150, 90, 255), 60f))
+            using (var shape = new GraphicsPath())
+            using (var ground = new LinearGradientBrush(new Rectangle(0, 0, large, large), Color.FromArgb(56, 152, 255), Color.FromArgb(124, 58, 237), 55f))
+            using (var light = new LinearGradientBrush(new Rectangle(0, 0, large, large), Color.FromArgb(size < 32 ? 0 : 70, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
             {
-                g.FillRectangle(sky, 0, 0, large, large); // xhami ka nevoje per diçka poshte tij
+                float d = large * 0.46f, end = large - d - 1;
+                shape.AddArc(0, 0, d, d, 180, 90);
+                shape.AddArc(end, 0, d, d, 270, 90);
+                shape.AddArc(end, end, d, d, 0, 90);
+                shape.AddArc(0, end, d, d, 90, 90);
+                shape.CloseFigure();
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(ground, shape);
+                g.FillPath(light, shape);
             }
-            using (Bitmap ground = (Bitmap)image.Clone())
-            {
-                Draw(image, 0, icon, large / 24.5, large / 2, large / 2);
-                // hiq sfondin: mban vetem ate qe mbulon figura
-                Shape arrow = shapes[0];
-                for (int y = 0; y < large; y++)
-                {
-                    for (int x = 0; x < large; x++)
-                    {
-                        double unit = 24.5 / large, far = arrow.At((float)((x + 0.5 - large / 2) * unit + 11.5), (float)((y + 0.5 - large / 2) * unit + 11.5)) / unit;
-                        int alpha = (int)(255 * Math.Max(0, Math.Min(1, 0.5 - far)));
-                        image.SetPixel(x, y, Color.FromArgb(alpha, image.GetPixel(x, y)));
-                    }
-                }
-            }
-            using (var g = Graphics.FromImage(small))
+            Arrow(image, large * (size < 32 ? 0.70 : 0.60), size >= 32);
+            using (var g = Graphics.FromImage(badge))
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.DrawImage(image, new Rectangle(0, 0, size, size));
             }
         }
-        return small;
+        return badge;
+    }
+
+    /// <summary>Shigjeta e kursorit, e bardhe, ne mes te figures; height = lartesia e saj ne pika.</summary>
+    static void Arrow(Bitmap image, double height, bool shadow)
+    {
+        Shape arrow = shapes[0];
+        // kufijte e vertete te figures, qe te dale saktesisht ne mes
+        double left = 99, top = 99, right = -99, bottom = -99;
+        for (double v = -4; v < 34; v += 0.25)
+        {
+            for (double u = -4; u < 34; u += 0.25)
+            {
+                if (arrow.At((float)u, (float)v) < 0)
+                {
+                    left = Math.Min(left, u);
+                    right = Math.Max(right, u);
+                    top = Math.Min(top, v);
+                    bottom = Math.Max(bottom, v);
+                }
+            }
+        }
+        double unit = (bottom - top) / height;
+        int side = image.Width;
+        for (int y = 0; y < side; y++)
+        {
+            for (int x = 0; x < side; x++)
+            {
+                double u = (x + 0.5 - side / 2.0) * unit + (left + right) / 2, v = (y + 0.5 - side / 2.0) * unit + (top + bottom) / 2;
+                double cover = Math.Max(0, Math.Min(1, 0.5 - arrow.At((float)u, (float)v) / unit));
+                double dim = shadow ? 0.32 * Math.Max(0, 1 - Math.Max(0, arrow.At((float)u, (float)(v - 1.6)) + 1) / 4) : 0;
+                Color under = image.GetPixel(x, y);
+                if (under.A == 0 || cover == 0 && dim == 0)
+                {
+                    continue;
+                }
+                Func<int, int> mix = c => (int)(c * (1 - dim) * (1 - cover) + 255 * cover);
+                image.SetPixel(x, y, Color.FromArgb(under.A, mix(under.R), mix(under.G), mix(under.B)));
+            }
+        }
     }
 }
 
@@ -438,7 +503,7 @@ sealed class SettingsWindow : Form
         base.OnHandleCreated(e);
         int dark = lightTheme ? 0 : 1;
         Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
-        Icon = Preview.Icon(S, 32);
+        Icon = Tray.ProgramIcon;
         Scale(Native.GetDpiForWindow(Handle));
         Rectangle area = Screen.FromHandle(Handle).WorkingArea;
         Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
@@ -533,7 +598,7 @@ sealed class SettingsWindow : Form
         items[items.Count - 1].Enabled = glass;
 
         Button(new Rectangle(24, 622, 150, 32), "Kthe fillestaret", () => { tray.Reset(); Changed(); S.Save(); });
-        Button(new Rectangle(706, 622, 150, 32), "Mbyll programin", tray.Quit);
+        Button(new Rectangle(706, 622, 150, 32), "Vazhdo në prapavijë", Close);
     }
 
     void Tile(Rectangle box, Look look)
@@ -723,12 +788,12 @@ sealed class SettingsWindow : Form
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
         Write(g, "Kursori i butë", big, text, new Rectangle(24, 14, 400, 34), false);
-        Write(g, tray.Paused ? "Në pauzë: po shihni kursorin e zakonshëm të Windows-it." : "Ndryshimet shihen menjëherë, edhe te kursori juaj.", small, faint, new Rectangle(24, 46, 500, 22), false);
+        Write(g, tray.Paused ? "Në pauzë: po shihni kursorin e zakonshëm. Ctrl+Alt+F12 e nis përsëri." : "Ndryshimet shihen menjëherë, edhe te kursori juaj.", small, faint, new Rectangle(24, 46, 500, 22), false);
         PaintStage(g, new Rectangle(24, 80, 832, 128));
         Write(g, "Stili", bold, text, new Rectangle(24, 222, 200, 26), false);
         Write(g, "Ngjyra (për Me ngjyrë, Neon dhe Metal)", bold, text, new Rectangle(24, 458, 400, 26), false);
         Write(g, "Lëvizja", bold, text, new Rectangle(24, 538, 200, 26), false);
-        Write(g, "Ctrl+Alt+F12 e mbyll programin dhe kthen kursorin normal.", small, faint, new Rectangle(190, 622, 500, 32), true);
+        Write(g, "Kursori vazhdon edhe kur e mbyllni dritaren. Ctrl+Alt+F12 e ndal dhe e nis.", small, faint, new Rectangle(190, 622, 500, 32), true);
 
         for (int i = 0; i < items.Count; i++)
         {
@@ -766,11 +831,11 @@ sealed class SettingsWindow : Form
                     s.ResetClip();
                 }
             }
-            int[] kinds = S.Look == Look.Own ? new[] { 0, 1, 2 } : new[] { 0, 2, 1, 5, 3, 7, 6, Shape.Columns, Shape.Rows, Shape.Grab };
+            int[] kinds = S.Look == Look.Own ? new[] { 0, 1, 2 } : new[] { 0, 2, 1, 5, 3, 7, 6, Shape.Columns, Shape.Rows, Shape.Grab, Shape.Copy, Shape.Pan };
             double real = Settings.Scale(S.Size, Native.GetDpiForWindow(Handle));
             for (int i = 0; i < kinds.Length; i++)
             {
-                bool resize = kinds[i] >= 3 && kinds[i] != Shape.Grab;
+                bool resize = Preview.IsResize(kinds[i]);
                 Preview.Draw(stage, kinds[i], S, Math.Min(3.2 * unit, real * (resize ? S.ResizeSize / 100.0 : 1)), (2 * i + 1) * at.Width / (2 * kinds.Length), at.Height / 2);
             }
         }

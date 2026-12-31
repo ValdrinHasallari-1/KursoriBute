@@ -6,6 +6,7 @@
 //   KursoriBute.exe           nis programin dhe hap cilesimet (nese eshte i hapur, vetem cilesimet)
 //   KursoriBute.exe --heshtur nis programin pa hapur dritare (keshtu niset bashke me Windows-in)
 //   KursoriBute.exe --instalo si pa asgje, por edhe e nis me Windows-in dhe e mban ikonen prane ores
+//   KursoriBute.exe --mbyll   mbyll programin e hapur dhe pret derisa te mbyllet
 //   KursoriBute.exe --hiqe    s'e nis me me Windows-in
 //   KursoriBute.exe --kthe    kthen kursorin normal te Windows-it (per cdo rast)
 //   KursoriBute.exe --roje N  perdorim i brendshem: pret procesin N dhe kthen kursorin kur ai mbyllet
@@ -24,7 +25,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Kursori i bute")]
-[assembly: AssemblyVersion("4.0.0.0")]
+[assembly: AssemblyVersion("4.2.0.0")]
 
 static class Program
 {
@@ -47,6 +48,10 @@ static class Program
             Startup.WithWindows = false;
             return 0;
         }
+        if (Array.IndexOf(args, "--mbyll") >= 0)
+        {
+            return CloseOther();
+        }
         if (install)
         {
             Startup.WithWindows = true;
@@ -54,6 +59,7 @@ static class Program
 
         bool first;
         using (var open = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\KursoriBute.Hap"))
+        using (var leave = new EventWaitHandle(false, EventResetMode.AutoReset, Leave))
         using (new Mutex(true, "Local\\KursoriBute", out first))
         {
             if (!first)
@@ -81,12 +87,38 @@ static class Program
             }
 
             Application.EnableVisualStyles();
-            using (var tray = new Tray(guard, open, !quiet, install))
+            using (var tray = new Tray(guard, open, leave, !quiet, install))
             {
                 Application.Run(tray);
             }
             return 0;
         }
+    }
+
+    const string Leave = "Local\\KursoriBute.Mbyll";
+
+    /// <summary>I duhet instaluesit: sa kohe programi eshte i hapur, skedari i tij s'mund te zevendesohet.</summary>
+    static int CloseOther()
+    {
+        EventWaitHandle leave;
+        if (!EventWaitHandle.TryOpenExisting(Leave, out leave))
+        {
+            return 0;
+        }
+        using (leave)
+        {
+            leave.Set();
+        }
+        string name = Process.GetCurrentProcess().ProcessName;
+        for (int i = 0; i < 50; i++)
+        {
+            if (Process.GetProcessesByName(name).Length <= 1)
+            {
+                return 0; // mbeti vetem ky proces
+            }
+            Thread.Sleep(100);
+        }
+        return 1;
     }
 
     static int Guard(string id)
@@ -110,18 +142,20 @@ static class Program
 /// <summary>Merr shkurtoren dhe kerkesen "hap cilesimet" nga nje nisje e dyte e programit.</summary>
 sealed class HotkeyWindow : NativeWindow, IDisposable
 {
-    readonly Action pressed, open;
-    readonly RegisteredWaitHandle wait;
+    readonly Action pressed, open, quit;
+    readonly RegisteredWaitHandle wait, end;
 
-    public HotkeyWindow(Action pressed, Action open, WaitHandle asked)
+    public HotkeyWindow(Action pressed, Action open, Action quit, WaitHandle asked, WaitHandle leave)
     {
         this.pressed = pressed;
         this.open = open;
+        this.quit = quit;
         CreateHandle(new CreateParams());
         // Ctrl+Alt eshte AltGr ne tastieren shqipe, prandaj F12 dhe jo nje shkronje
         Native.RegisterHotKey(Handle, 1, Native.MOD_ALT | Native.MOD_CONTROL | Native.MOD_NOREPEAT, (uint)Keys.F12);
         IntPtr me = Handle;
         wait = ThreadPool.RegisterWaitForSingleObject(asked, delegate { Native.PostMessage(me, Native.WM_OPEN, IntPtr.Zero, IntPtr.Zero); }, null, -1, false);
+        end = ThreadPool.RegisterWaitForSingleObject(leave, delegate { Native.PostMessage(me, Native.WM_LEAVE, IntPtr.Zero, IntPtr.Zero); }, null, -1, true);
     }
 
     protected override void WndProc(ref Message m)
@@ -129,6 +163,11 @@ sealed class HotkeyWindow : NativeWindow, IDisposable
         if (m.Msg == Native.WM_HOTKEY)
         {
             pressed();
+            return;
+        }
+        if (m.Msg == Native.WM_LEAVE)
+        {
+            quit();
             return;
         }
         if (m.Msg == Native.WM_OPEN)
@@ -142,6 +181,7 @@ sealed class HotkeyWindow : NativeWindow, IDisposable
     public void Dispose()
     {
         wait.Unregister(null);
+        end.Unregister(null);
         if (Handle != IntPtr.Zero)
         {
             Native.UnregisterHotKey(Handle, 1);
@@ -384,7 +424,7 @@ sealed class Glider
     long mark;
     bool stale;
     Snapshot under; // katrori poshte kursorit, vetem kur ai rri
-    bool hidden; // kursoret e sistemit jane te padukshem
+    volatile bool hidden; // kursoret e sistemit jane te padukshem
     bool cloaked; // edhe kursoret qe i sjellin vete programet
     uint dpi = 96;
 
@@ -393,6 +433,9 @@ sealed class Glider
         thread = new Thread(Run) { IsBackground = true, Name = "kursori", Priority = ThreadPriority.AboveNormal };
         thread.SetApartmentState(ApartmentState.STA);
     }
+
+    /// <summary>Kursori i Windows-it eshte i fshehur tani.</summary>
+    public bool Hiding { get { return hidden; } }
 
     public bool Alive { get { return thread.IsAlive; } }
 
@@ -831,7 +874,7 @@ sealed class Glider
 
 static class Native
 {
-    public const int WM_HOTKEY = 0x312, WM_OPEN = 0x8001, WM_DPICHANGED = 0x2E0, WS_POPUP = unchecked((int)0x80000000);
+    public const int WM_HOTKEY = 0x312, WM_OPEN = 0x8001, WM_LEAVE = 0x8002, WM_DPICHANGED = 0x2E0, WS_POPUP = unchecked((int)0x80000000);
     public const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
     public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
     public const uint SPI_SETCURSORS = 0x57, IMAGE_CURSOR = 2, LR_LOADFROMFILE = 0x10, DI_NORMAL = 3;
@@ -879,7 +922,6 @@ static class Native
     [DllImport("Magnification.dll")] public static extern bool MagUninitialize();
     [DllImport("Magnification.dll")] public static extern bool MagShowSystemCursor(bool show);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr window, int which, ref int value, int size);
     [DllImport("user32.dll")] public static extern bool RegisterRawInputDevices(ref RAWINPUTDEVICE device, uint count, int size);

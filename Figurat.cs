@@ -14,7 +14,8 @@ public sealed class Shape
     /// <summary>Unaza e pritjes: qendra dhe rrezja. Rrezja 0 do te thote pa unaze.</summary>
     readonly float ringX, ringY, ringRadius;
     float turnX = 1, turnY;
-    readonly float[] distance = new float[Side * Side];
+    readonly Func<float, float, float> far;
+    float[] distance; // llogaritet heren e pare qe duhet, qe nisja te mbetet e shpejte
 
     /// <summary>Trashesia e buzes se lakuar: figurat e ngushta duan buze me te ngushte, perndryshe humbin mesin e sheshte.</summary>
     public readonly float Edge;
@@ -33,13 +34,20 @@ public sealed class Shape
         this.ringX = ringX;
         this.ringY = ringY;
         this.ringRadius = ringRadius;
+        this.far = far;
+    }
+
+    void Measure()
+    {
+        var table = new float[Side * Side];
         for (int j = 0; j < Side; j++)
         {
             for (int i = 0; i < Side; i++)
             {
-                distance[j * Side + i] = far(Low + i / (float)PerUnit, Low + j / (float)PerUnit);
+                table[j * Side + i] = far(Low + i / (float)PerUnit, Low + j / (float)PerUnit);
             }
         }
+        distance = table;
     }
 
     public bool Spins { get { return ringRadius > 0; } }
@@ -53,6 +61,10 @@ public sealed class Shape
 
     public float At(float x, float y)
     {
+        if (distance == null)
+        {
+            Measure();
+        }
         float u = Math.Max(0, Math.Min(Side - 1.001f, (x - Low) * PerUnit)), v = Math.Max(0, Math.Min(Side - 1.001f, (y - Low) * PerUnit));
         int i = (int)u, j = (int)v, at = j * Side + i;
         u -= i;
@@ -73,9 +85,10 @@ public sealed class Shape
     }
 
     /// <summary>Kursoret qe programet i sjellin vete dhe qe Recognizer i njeh nga pamja; vijojne pas atyre te sistemit.</summary>
-    public const int Columns = 14, Rows = 15, Grab = 16, Grabbing = 17, ZoomIn = 18, ZoomOut = 19, Cell = 20;
+    public const int Columns = 14, Rows = 15, Grab = 16, Grabbing = 17, ZoomIn = 18, ZoomOut = 19, Cell = 20,
+        Move = 21, Copy = 22, Link = 23, Pan = 24;
 
-    /// <summary>Se pari sipas radhes se SystemCursors.Ids, pastaj Columns deri Cell.</summary>
+    /// <summary>Se pari sipas radhes se SystemCursors.Ids, pastaj Columns deri Link, dhe ne fund levizja e faqes (Pan: te gjitha anet, lart-poshte, anash, tete drejtimet).</summary>
     public static Shape[] All()
     {
         const float c = 15;
@@ -101,7 +114,22 @@ public sealed class Shape
             new Shape(c, c, 5, Fist),
             new Shape(13, 13, 3, (x, y) => Math.Min(Lens(x, y), Math.Min(Line(x, y, 9.4f, 13, 16.6f, 13), Line(x, y, 13, 9.4f, 13, 16.6f)) - 1.2f)),
             new Shape(13, 13, 3, (x, y) => Math.Min(Lens(x, y), Line(x, y, 9.4f, 13, 16.6f, 13) - 1.2f)),
-            new Shape(c, c, 4, (x, y) => Join(Line(x, y, c, 7.5f, c, 22.5f), Line(x, y, 7.5f, c, 22.5f, c), 2) - 3.4f)
+            new Shape(c, c, 4, (x, y) => Join(Line(x, y, c, 7.5f, c, 22.5f), Line(x, y, 7.5f, c, 22.5f, c), 2) - 3.4f),
+            // drag and drop: zhvendos, kopjo, krijo lidhje
+            new Shape(1.4f, 1.4f, 4.4f, (x, y) => Math.Min(Arrow(x, y), Math.Abs(Badge(x, y) + 1.3f) - 1.3f), steady: false),
+            new Shape(1.4f, 1.4f, 4.4f, (x, y) => Math.Min(Arrow(x, y), Math.Max(Badge(x, y), 1.25f - Math.Min(Line(x, y, 23.6f, 25.5f, 30.4f, 25.5f), Line(x, y, 27, 22.1f, 27, 28.9f)))), steady: false),
+            new Shape(1.4f, 1.4f, 4.4f, (x, y) => Math.Min(Arrow(x, y), Math.Max(Badge(x, y), 1.15f - Out(x - 27, y - 25.5f))), steady: false),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 0, 90, 180, 270)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 0, 180)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 90, 270)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 0)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 45)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 90)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 135)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 180)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 225)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 270)),
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 315))
         };
     }
 
@@ -148,6 +176,32 @@ public sealed class Shape
     static float Head(float x, float y)
     {
         return Polygon(new[] { 0, 5.2f, -5.2f }, new[] { 3.1f, 8.6f, 8.6f }, x, y) - 2.3f;
+    }
+
+    /// <summary>Katrori i vogel prane shigjetes, gjate drag and drop.</summary>
+    static float Badge(float x, float y)
+    {
+        float qx = Math.Abs(x - 27) - 4.2f, qy = Math.Abs(y - 25.5f) - 4.2f;
+        return Length(Math.Max(qx, 0), Math.Max(qy, 0)) + Math.Min(Math.Max(qx, qy), 0) - 2.8f;
+    }
+
+    /// <summary>Shigjeta e vogel "lidhje", drejt cepit lart djathtas.</summary>
+    static float Out(float x, float y)
+    {
+        return Math.Min(Line(x, y, -3, 3, 2.8f, -2.8f), Math.Min(Line(x, y, -1.4f, -3, 3, -3), Line(x, y, 3, -3, 3, 1.4f)));
+    }
+
+    /// <summary>Levizja e faqes me rroten e miut: nje pike ne mes dhe koka shigjetash ne drejtimet e dhena (0 = lart, 90 = djathtas).</summary>
+    static float Toward(float x, float y, params int[] degrees)
+    {
+        float d = Length(x, y) - 2.6f;
+        foreach (int degree in degrees)
+        {
+            double angle = degree * Math.PI / 180;
+            float cos = (float)Math.Cos(angle), sin = (float)Math.Sin(angle);
+            d = Math.Min(d, Head(cos * x + sin * y, cos * y - sin * x + (degrees.Length == 4 ? 19 : 16)));
+        }
+        return d;
     }
 
     static float OpenHand(float x, float y)
