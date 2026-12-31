@@ -892,7 +892,10 @@ sealed class DesktopShow
     volatile bool running = true, rebuild;
     static IntPtr icons; // dritarja e Explorer-it me ikonat
     static Gpu gpu;      // null kur karta grafike s'punon: atehere ekranet i kopjon vete Windows-i
-    int failed;
+    int failed, missed;
+    /// <summary>Gjendja per dritaren e cilesimeve.</summary>
+    public volatile string State = "po niset…";
+    static string wrong = ""; // arsyeja e fundit pse diçka s'u hap
     Glove glove;
     World owner;         // bota ku nisi shtypja e miut
     bool was;
@@ -929,61 +932,80 @@ sealed class DesktopShow
     void Run()
     {
         var clock = Stopwatch.StartNew();
-        double checkedAt = -9;
-        int frame = 0;
-        try
+        while (running)
         {
-            while (running)
+            try
             {
-                Native.MSG message;
-                while (Native.PeekMessage(out message, IntPtr.Zero, 0, 0, 1))
-                {
-                    Native.DispatchMessage(ref message);
-                }
-                Settings s = settings;
-                if (!s.Desktop)
-                {
-                    Close();
-                    wake.WaitOne();
-                    continue;
-                }
-                double now = clock.Elapsed.TotalSeconds;
-                if (now - checkedAt > 0.5 || rebuild)
-                {
-                    checkedAt = now;
-                    Look(s);
-                }
-                Scene scene = Scenery.For(s, DateTime.Now);
-                // rreth 30 kuadro ne sekonde, te lidhura me ekranin qe levizja te mos dridhet; topi ne dore ndjek miun me 60
-                bool full = ++frame % 2 == 0;
-                if (full || worlds.Exists(world => world.Holding))
-                {
-                    Follow(s);
-                }
-                foreach (World world in worlds)
-                {
-                    if (!world.Covered && (full || world.Holding))
-                    {
-                        world.At(now, scene, s);
-                    }
-                }
-                if (sheets.TrueForAll(sheet => sheet.Covered))
-                {
-                    Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, 400, 0x4FF, 4);
-                }
-                else if (Native.DwmFlush() != 0)
-                {
-                    Thread.Sleep(16);
-                }
+                Play(clock);
+            }
+            catch (Exception e)
+            {
+                // kursori vazhdon edhe pa animacionin e desktopit; ky provohet edhe disa here
+                Trace.WriteLine(e);
+                failed++;
+                State = "u ndal nga një gabim: " + e.Message;
+            }
+            try
+            {
+                Close();
+            }
+            catch (Exception e)
+            {
+                Trace.WriteLine(e);
+            }
+            if (running)
+            {
+                wake.WaitOne(failed < 8 ? 1000 : -1); // pas shume deshtimesh pret nje ndryshim te cilesimeve
             }
         }
-        catch (Exception e)
+    }
+
+    void Play(Stopwatch clock)
+    {
+        double checkedAt = -9;
+        int frame = 0;
+        while (running)
         {
-            Trace.WriteLine(e); // kursori vazhdon edhe pa animacionin e desktopit
-        }
-        finally
-        {
-            Close();
+            Native.MSG message;
+            while (Native.PeekMessage(out message, IntPtr.Zero, 0, 0, 1))
+            {
+                Native.DispatchMessage(ref message);
+            }
+            Settings s = settings;
+            if (!s.Desktop)
+            {
+                Close();
+                wake.WaitOne();
+                continue;
+            }
+            double now = clock.Elapsed.TotalSeconds;
+            if (now - checkedAt > 0.5 || rebuild)
+            {
+                checkedAt = now;
+                Look(s);
+            }
+            Scene scene = Scenery.For(s, DateTime.Now);
+            // rreth 30 kuadro ne sekonde, te lidhura me ekranin qe levizja te mos dridhet; topi ne dore ndjek miun me 60
+            bool full = ++frame % 2 == 0;
+            if (full || worlds.Exists(world => world.Holding))
+            {
+                Follow(s);
+            }
+            foreach (World world in worlds)
+            {
+                if (!world.Covered && (full || world.Holding))
+                {
+                    world.At(now, scene, s);
+                }
+            }
+            if (sheets.TrueForAll(sheet => sheet.Covered))
+            {
+                Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, 400, 0x4FF, 4);
+            }
+            else if (Native.DwmFlush() != 0)
+            {
+                Thread.Sleep(16);
+            }
         }
     }
 
@@ -1016,6 +1038,7 @@ sealed class DesktopShow
             }
             catch (Exception e)
             {
+                wrong = e.Message;
                 Trace.WriteLine(e);
             }
         }
@@ -1046,7 +1069,7 @@ sealed class DesktopShow
         was = left;
         bool plays = Rival != null && Rival.Playing;
         // tastet shikohen vetem gjate lojes dhe vetem kur vete desktopi eshte dritarja aktive
-        int keys = plays && icons != IntPtr.Zero && Native.GetForegroundWindow() == Native.GetAncestor(icons, 2) ? Pressed() : 0;
+        int keys = plays && icons != IntPtr.Zero && IsDesktop(Native.GetForegroundWindow()) ? Pressed() : 0;
         worlds.ForEach(world => world.Keys(keys));
         if (glove != null)
         {
@@ -1111,10 +1134,13 @@ sealed class DesktopShow
         if (sheets.Count == 0)
         {
             IntPtr parent, above;
-            if (!Place(out parent, out above))
+            if (!Place(out parent, out above, missed >= 2))
             {
+                missed++;
+                State = "po kërkohet vendi pas ikonave…";
                 return;
             }
+            missed = 0;
             Accelerate(failed < 4);
             worlds.AddRange(Worlds(parent, above));
             worlds.ForEach(world => sheets.AddRange(world.Sheets));
@@ -1126,6 +1152,7 @@ sealed class DesktopShow
         sheets.ForEach(sheet => sheet.Covered = rest);
         if (rest)
         {
+            State = Native.DesktopIsOpen() ? "në pushim, sepse laptopi punon me bateri (ndryshohet te Të përgjithshme)." : "në pushim, ekrani është i kyçur.";
             return;
         }
         Native.EnumWindows((window, nothing) =>
@@ -1137,7 +1164,7 @@ sealed class DesktopShow
             // shtresat e tejdukshme (si vete kursori) dhe desktopi s'e mbulojne asgje
             int style = Native.GetWindowLong(window, -20), cloaked;
             if ((style & (Native.WS_EX_TRANSPARENT | Native.WS_EX_LAYERED | Native.WS_EX_NOREDIRECTIONBITMAP)) != 0 && !Zoomed(window)
-                || Native.DwmGetWindowAttribute(window, 14, out cloaked, 4) == 0 && cloaked != 0 || window == Native.GetShellWindow())
+                || Native.DwmGetWindowAttribute(window, 14, out cloaked, 4) == 0 && cloaked != 0 || IsDesktop(window))
             {
                 return true;
             }
@@ -1155,12 +1182,32 @@ sealed class DesktopShow
             }
             return true;
         }, IntPtr.Zero);
+        int open = sheets.FindAll(sheet => !sheet.Covered).Count;
+        State = open == 0 ? "në pushim, sepse dritaret e mbulojnë desktopin."
+            : "duket në " + open + (open == 1 ? " ekran" : " ekrane") + (sheets.TrueForAll(sheet => sheet.Fast) ? ", me kartën grafike." : ", pa kartën grafike" + (wrong.Length > 0 ? " (" + wrong + ")." : "."));
+    }
+
+    /// <summary>
+    /// Dritaret e vete desktopit s'e mbulojne ate. Para Windows 11 24H2 ikonat dhe sfondi jane dritare "WorkerW" sa krejt ekrani.
+    /// </summary>
+    static bool IsDesktop(IntPtr window)
+    {
+        if (window == Native.GetShellWindow() || icons != IntPtr.Zero && window == Native.GetAncestor(icons, 2))
+        {
+            return true;
+        }
+        var name = new System.Text.StringBuilder(16);
+        Native.GetClassName(window, name, name.Capacity);
+        return name.ToString() == "WorkerW" || name.ToString() == "Progman";
     }
 
     static bool Zoomed(IntPtr window) { return Native.IsZoomed(window); }
 
-    /// <summary>Gjen vendin mes sfondit dhe ikonave: dritarja prind dhe ajo qe duhet te mbetet mbi ne.</summary>
-    static bool Place(out IntPtr parent, out IntPtr above)
+    /// <summary>
+    /// Gjen vendin mes sfondit dhe ikonave: dritarja prind dhe ajo qe duhet te mbetet mbi ne.
+    /// anyway = kur Explorer-i s'e ndan sfondin nga ikonat, vizatohet mbi ikonat; klikimet kalojne pertej.
+    /// </summary>
+    static bool Place(out IntPtr parent, out IntPtr above, bool anyway)
     {
         IntPtr shell = Native.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null);
         icons = Native.FindWindowEx(shell, IntPtr.Zero, "SHELLDLL_DefView", null);
@@ -1183,11 +1230,18 @@ sealed class DesktopShow
             {
                 icons = view;
                 found = Native.FindWindowEx(IntPtr.Zero, window, "WorkerW", null);
+                Native.RECT at;
+                Rectangle main = Screen.PrimaryScreen.Bounds;
+                // ka edhe dritare te tjera "WorkerW", te vogla dhe te fshehura
+                if (!Native.IsWindowVisible(found) || !Native.GetWindowRect(found, out at) || at.Right - at.Left < main.Width || at.Bottom - at.Top < main.Height)
+                {
+                    found = IntPtr.Zero;
+                }
             }
             return true;
         }, IntPtr.Zero);
-        parent = found;
+        parent = found != IntPtr.Zero || !anyway || icons == IntPtr.Zero ? found : Native.GetAncestor(icons, 2);
         above = IntPtr.Zero;
-        return found != IntPtr.Zero;
+        return parent != IntPtr.Zero;
     }
 }

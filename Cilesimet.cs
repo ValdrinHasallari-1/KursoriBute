@@ -62,6 +62,8 @@ public sealed class Settings
     }
     /// <summary>Kursori duket edhe ne foto te ekranit; xhami atehere s'mund ta lexoje sfondin.</summary>
     public bool Shared;
+    /// <summary>Kthe kursorin e zakonshem kur dikush lidhet nga larg.</summary>
+    public bool Yield = true;
 
     static string File { get { return Path.ChangeExtension(Application.ExecutablePath, ".txt"); } }
 
@@ -118,6 +120,7 @@ public sealed class Settings
                     case "hija": s.Shadow = Limit(value, 0, 100); break;
                     case "lekundja": s.Wobble = Limit(value, 0, 100); break;
                     case "nefoto": s.Shared = value == 1; break;
+                    case "nglarg": s.Yield = value != 0; break;
                 }
             }
         }
@@ -134,7 +137,7 @@ public sealed class Settings
             System.IO.File.WriteAllLines(File, new[]
             {
                 "stili=" + (int)Look, "ngjyra=" + Color, "levizja=" + Feel, "rrota=" + Wheel, "madhesia=" + Size, "resize=" + ResizeSize,
-                "mbushja=" + Density, "hija=" + Shadow, "lekundja=" + Wobble, "nefoto=" + (Shared ? 1 : 0),
+                "mbushja=" + Density, "hija=" + Shadow, "lekundja=" + Wobble, "nefoto=" + (Shared ? 1 : 0), "nglarg=" + (Yield ? 1 : 0),
                 "efekti=" + (int)Effect, "fuqia=" + Power, "klikimi=" + (OnClick ? 1 : 0), "gjurma=" + (OnMove ? 1 : 0), "efektirrotes=" + (OnWheel ? 1 : 0),
                 "desktopi=" + (Desktop ? 1 : 0), "miu=" + (Touch ? 1 : 0), "skena=" + (int)Scene, "dimri=" + (int)Seasons[0], "pranvera=" + (int)Seasons[1], "vera=" + (int)Seasons[2], "vjeshta=" + (int)Seasons[3],
                 "ngjarjet=" + Stories, "sashpesh=" + Often, "sasia=" + Amount, "madhesiaskenes=" + SceneSize, "shpejtesia=" + SceneSpeed, "era=" + Wind, "dukshmeria=" + Opacity, "bateria=" + (SaveBattery ? 1 : 0),
@@ -317,6 +320,11 @@ sealed class Tray : ApplicationContext
             }
         }
     }
+
+    public bool Yielding { get { return glider.Yielding; } }
+
+    /// <summary>Çfare po ben animacioni i desktopit tani, me fjale.</summary>
+    public string DesktopState { get { return desktop.State; } }
 
     public void Reset() { Settings = new Settings(); }
 
@@ -630,8 +638,8 @@ sealed class SettingsWindow : Form
         Controls.Add(nick);
         look.Tick += delegate
         {
-            // lidhja jeton ne fillin e vet; dritarja vetem e shikon
-            string now = tray.Link.Now + tray.Link.Note + tray.Link.Friend;
+            // lidhja dhe desktopi jetojne ne fijet e veta; dritarja vetem i shikon
+            string now = tray.Link.Now + tray.Link.Note + tray.Link.Friend + tray.Yielding + (page == 2 ? tray.DesktopState : "");
             if (now != seenState)
             {
                 seenState = now;
@@ -959,6 +967,7 @@ sealed class SettingsWindow : Form
         Toggle(new Rectangle(24, 218, 832, 36), "Mbaje ikonën gjithmonë pranë orës", () => Startup.Pinned, on => Startup.Pinned = on);
         Choose(new Rectangle(24, 280, 832, 36), "Shfaqe xhamin në foto dhe ndarje ekrani", () => S.Shared, on => S.Shared = on, () => Glass.Sees(S.Look));
         Choose(new Rectangle(24, 342, 832, 36), "Ndalo animacionin e desktopit kur laptopi punon me bateri", () => S.SaveBattery, on => S.SaveBattery = on, () => S.Desktop);
+        Choose(new Rectangle(24, 404, 832, 36), "Kthe kursorin e zakonshëm kur dikush lidhet nga larg", () => S.Yield, on => S.Yield = on);
     }
 
     /// <summary>Çeles qe ruhet te cilesimet.</summary>
@@ -1220,7 +1229,7 @@ sealed class SettingsWindow : Form
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
         Write(g, "Kursori i butë", big, text, new Rectangle(24, 14, 400, 34), false);
-        Write(g, tray.Paused ? "Në pauzë: po shihni kursorin e zakonshëm. Ctrl+Alt+F12 e nis përsëri." : "Ndryshimet shihen menjëherë, edhe te kursori juaj.", small, faint, new Rectangle(24, 46, 500, 22), false);
+        Write(g, tray.Paused ? "Në pauzë: po shihni kursorin e zakonshëm. Ctrl+Alt+F12 e nis përsëri." : tray.Yielding ? "Dikush është lidhur nga larg: po shihni kursorin e zakonshëm." : "Ndryshimet shihen menjëherë, edhe te kursori juaj.", small, faint, new Rectangle(24, 46, 500, 22), false);
         Action<string, int, int> title = (words, x, y) => Write(g, words, bold, text, new Rectangle(x, y, 500, 26), false);
         Action<string, int, int, int, int> note = (words, x, y, w, h) => Write(g, words, small, faint, new Rectangle(x, y, w, h), false);
         switch (page)
@@ -1241,6 +1250,7 @@ sealed class SettingsWindow : Form
                 title("Skena", 24, 164);
                 note("Ndalet vetë kur dritaret e", 596, 578, 260, 22);
                 note("mbulojnë desktopin.", 596, 598, 260, 22);
+                note(S.Desktop ? "Tani: " + tray.DesktopState : "Tani: i fikur.", 24, 630, 832, 22);
                 break;
             case 3:
                 title("Çfarë del në secilën stinë", 24, 120);
@@ -1266,9 +1276,10 @@ sealed class SettingsWindow : Form
                 note("Përndryshe Windows-i mund ta fshehë te shigjeta ^.", 24, 250, 780, 20);
                 note("Vetëm për stilet e xhamit. Kur është ndezur, xhami nuk e thyen më sfondin.", 24, 312, 780, 20);
                 note("Kur e lidhni në rrymë, vazhdon vetë.", 24, 374, 780, 20);
-                title("Mirë të dihet", 24, 414);
-                note("Ctrl+Alt+F12 e ndal kursorin dhe e nis përsëri.", 24, 440, 832, 22);
-                note("Klik te ikona pranë orës hap këtë dritare; klik i djathtë → Dil krejt nga programi e mbyll.", 24, 464, 832, 22);
+                note("TeamViewer, Remote Desktop, AnyDesk… Përndryshe miu nuk duket te kompjuteri tjetër.", 24, 436, 780, 20);
+                title("Mirë të dihet", 24, 476);
+                note("Ctrl+Alt+F12 e ndal kursorin dhe e nis përsëri.", 24, 502, 832, 22);
+                note("Klik te ikona pranë orës hap këtë dritare; klik i djathtë → Dil krejt nga programi e mbyll.", 24, 526, 832, 22);
                 break;
         }
         Write(g, "Kursori vazhdon edhe kur e mbyllni dritaren. Ctrl+Alt+F12 e ndal dhe e nis.", small, faint, new Rectangle(190, 664, 500, 32), true);

@@ -90,6 +90,7 @@ Dritarja ka gjashtë skeda:
 
 **Të përgjithshme**
 - **Nisja me Windows-in**, **ikona pranë orës**, xhami në foto të ekranit, dhe ndalimi i desktopit kur laptopi punon me bateri.
+- **Kursori i zakonshëm kur dikush lidhet nga larg** (në fillim i ndezur): TeamViewer dhe programet si ai dërgojnë vetëm kursorin e Windows-it, ndaj pa këtë miu nuk do të dukej te kompjuteri tjetër. Kur mbaron lidhja, kursori i butë kthehet vetë.
 
 Ruhen te `KursoriBute.txt` pranë programit.
 
@@ -118,6 +119,7 @@ Ruhen te `KursoriBute.txt` pranë programit.
 - `Miu.cs`: loja me miun në desktop.
 - `Ekrani.cs`: vizatimi me kartën grafike (Direct3D 11). Nëse karta nuk punon, ekranet i kopjon vetë Windows-i, më ngadalë.
 - `Lufta.cs`: lufta me një shok: anijet, topat e borës, harku dhe rezultati.
+- `Larg.cs`: njeh kur dikush është lidhur me TeamViewer, Remote Desktop ose program tjetër.
 - `Lidhja.cs`: lidhja TCP mes dy lojtarëve, ftesa dhe vula e mesazheve.
 - `Fjalet.cs`: rrëzimi, prishja e dordolecit dhe fjalët që thonë. Fjalët e reja shtohen në listat në fillim të skedarit.
 - `Cilesimet.cs`: dritarja, ikona dhe nisja me Windows-in.
@@ -132,7 +134,9 @@ Një proces i dytë, "roja", e kthen kursorin normal nëse programi mbyllet papr
 
 - Stilet e xhamit nuk duken në foto të ekranit dhe në ndarjen e ekranit, nëse nuk e ndizni te cilësimet. Stilet e plota duken gjithmonë.
 - Animacioni i rrotës punon me mi; prekja me dy gishta në touchpad mund të mos e ndezë.
-- Animacioni i desktopit është provuar vetëm në Windows 11; harxhon pak procesor sa kohë desktopi duket.
+- Animacioni i desktopit është provuar në Windows 11 të ri (24H2 e më vonë); për Windows 10 dhe 11 më të vjetër është provuar vetëm me një kopje të dritareve të tyre. Nëse nuk duket, arsyeja shkruhet poshtë te skeda **Desktopi**.
+- TeamViewer dhe Remote Desktop njihen menjëherë. Programet e tjera njihen nga lëvizjet që dërgojnë, por jo në kompjuterë me touchpad ose ekran me prekje: atje ndaleni kursorin me Ctrl+Alt+F12.
+- Animacioni i desktopit harxhon pak procesor sa kohë desktopi duket.
 - Loja me shok është për dy veta. Nëse nuk lidheni, zakonisht e ndal muri mbrojtës (firewall): lejojeni `KursoriBute.exe` në rrjetet private te kompjuteri që fton.
 - Mbi menynë Start, Task View dhe ekranin e kyçjes shihet kursori normal.
 - Kursorët e panjohur (lojëra, mjete vizatimi) mbeten siç i ka programi i tyre.

@@ -25,7 +25,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Kursori i bute")]
-[assembly: AssemblyVersion("5.4.0.0")]
+[assembly: AssemblyVersion("5.5.0.0")]
 
 static class Program
 {
@@ -401,6 +401,12 @@ sealed class Glider
     const int OwnKinds = 3;
 
     public volatile bool Paused;
+    /// <summary>Ne nje lidhje nga larg kthehet kursori i zakonshem, sepse vetem ate e dergojne programet si TeamViewer.</summary>
+    volatile bool yields = true;
+
+    /// <summary>Tani po shihet kursori i zakonshem per shkak te nje lidhjeje nga larg.</summary>
+    public bool Yielding { get { return yields && Remote.Here; } }
+
     /// <summary>Windows-i mund t'i kete kthyer kursoret e vet ose ekranet kane ndryshuar: pergatit gjithçka nga e para.</summary>
     public volatile bool Reload;
 
@@ -470,6 +476,7 @@ sealed class Glider
         }
         effects.Apply(s);
         shared = s.Shared;
+        yields = s.Yield;
         refit = true;
     }
 
@@ -567,7 +574,7 @@ sealed class Glider
                 var info = new Native.CURSORINFO { cbSize = Marshal.SizeOf(typeof(Native.CURSORINFO)) };
                 // deshton ne ekranin e kyçjes dhe te UAC: aty duhet kursori normal
                 bool here = Native.GetCursorInfo(ref info);
-                if (Paused || !here || AboveUs(info.pt))
+                if (Paused || Yielding || !here || AboveUs(info.pt))
                 {
                     GiveBack();
                     HideEffects();
@@ -1043,6 +1050,7 @@ static class Native
     [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int which);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT at);
     [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
@@ -1094,6 +1102,10 @@ static class Native
         }
         int flags = BitConverter.ToUInt16(raw, header + 4), turn = BitConverter.ToInt16(raw, header + 6);
         pressed = (flags & 0x15) != 0; // majtas, djathtas ose ne mes
+        if (BitConverter.ToInt64(raw, 8) == 0 && (flags != 0 || BitConverter.ToInt32(raw, header + 12) != 0 || BitConverter.ToInt32(raw, header + 16) != 0))
+        {
+            Remote.Sent();
+        }
         if ((flags & 0x400) != 0)
         {
             notch = turn;
