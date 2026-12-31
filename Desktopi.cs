@@ -31,7 +31,8 @@ public sealed partial class Scenery : Painter
     static readonly int[] PetalColors = { 0xFFB7CE, 0xFA96B9, 0xFFDCE8, 0xF7A8C4 }, LeafColors = { 0xC8501E, 0xE28C28, 0xAA321E, 0xCDAA3C, 0x96702D },
         FireColors = { 0xFF5A5A, 0xFFC846, 0x5AC8FF, 0xB478FF, 0x64F08C, 0xFF8CD2 };
 
-    readonly int width, height;
+    readonly int height;
+    int width; // ndryshon vetem gjate nje figure te vogel, te Turned
     readonly Random random;
     readonly Thing[] things = new Thing[Most];
     readonly List<Rectangle> marks = new List<Rectangle>();
@@ -150,9 +151,22 @@ public sealed partial class Scenery : Painter
     /// <summary>Çon skenen perpara me dt sekonda.</summary>
     public void Step(double dt, Scene wanted, Settings s)
     {
-        bool tells = s.Tells(wanted);
+        bool tells = s.Tells(wanted), fight = Rival != null && Rival.Playing;
         double size = unit * s.SceneSize / 100.0;
-        if (wanted != scene || tells != story || size != large)
+        if (fight)
+        {
+            // skenen e zgjedh ai qe ftoi; figurat jane njesoj te medha te te dy, qe askush te mos fitoje duke u zvogeluar
+            weapon = Rival.Host ? s.Weapon : weapon;
+            wanted = weapon == 1 ? Scene.Snow : weapon == 2 ? Scene.Leaves : Scene.Rain;
+            tells = true;
+            size = unit;
+            if (met != Rival.Session)
+            {
+                met = Rival.Session;
+                Meet();
+            }
+        }
+        if (wanted != scene || tells != story || size != large || fight != fighting)
         {
             if (wanted != scene)
             {
@@ -161,6 +175,7 @@ public sealed partial class Scenery : Painter
                 next = 0;
             }
             story = tells;
+            fighting = fight;
             Begin(size);
         }
         time += dt;
@@ -392,9 +407,17 @@ public sealed partial class Scenery : Painter
         {
             PaintStory(clear);
         }
+        if (Stamps != null)
+        {
+            Stamps.Clear();
+        }
         for (int i = 0; i < count; i++)
         {
             Thing it = things[i];
+            if (Stamps != null && (it.X < -60 * large || it.X > width + 60 * large || !Shows(new Rectangle((int)it.X - 60, (int)it.Y - 60, 120, 120))))
+            {
+                continue;
+            }
             if (scene == Scene.Fireworks && !it.Written)
             {
                 // bishti i drites pas çdo shkendije
@@ -410,6 +433,11 @@ public sealed partial class Scenery : Painter
             if (scene == Scene.Snow || scene == Scene.Fireflies || scene == Scene.Fireworks)
             {
                 Stamp(ref it, size, Strength(ref it, clear));
+                continue;
+            }
+            if (Stamps != null)
+            {
+                Turned(ref it, size, clear);
                 continue;
             }
             int half = (int)Math.Ceiling(reach) + 1, aside = half;
@@ -467,7 +495,56 @@ public sealed partial class Scenery : Painter
             }
             stamps[key] = picture = Draw(step / 2f, star, (turn - 1) * Math.PI / 30, color);
         }
+        if (Stamps != null)
+        {
+            // karta e vendos edhe mes dy pikave, ndaj levizja e ngadalte del e bute
+            Stamps.Add(new Stamped { Picture = picture, X = it.X, Y = it.Y, AcrossX = 1, DownY = 1, Strong = strong, Light = 1 });
+            return;
+        }
         Put(picture, (int)Math.Floor(it.X) - picture.Width / 2, (int)Math.Floor(it.Y) - picture.Height / 2, strong);
+    }
+
+    /// <summary>Kur s'eshte null, grimcat mblidhen ketu per karten grafike ne vend qe te vizatohen ne Pixels.</summary>
+    internal List<Stamped> Stamps;
+
+    /// <summary>Petalet, gjethet dhe pikat e shiut: figura vizatohet nje here shtrire, karta e kthen dhe e ngushton.</summary>
+    void Turned(ref Thing it, float size, float clear)
+    {
+        int step = (int)Math.Ceiling(size / 3) * 3;
+        long key = 1L << 60 | (long)(uint)it.Color << 24 | (uint)step;
+        Sprite picture;
+        if (!stamps.TryGetValue(key, out picture))
+        {
+            var flat = new Thing { Color = it.Color, Depth = scene == Scene.Rain ? Math.Max(0, Math.Min(1, (step / (float)large - 9) / 11)) : 1, SpeedX = 1 };
+            int half = (int)Math.Ceiling(step * 1.25f) + 2, tall = scene == Scene.Rain ? (int)Math.Ceiling(large) + 2 : half;
+            picture = new Sprite(2 * half, 2 * tall);
+            flat.X = half;
+            flat.Y = tall;
+            int[] screen = target;
+            int across = width;
+            target = picture.Pixels;
+            width = picture.Width;
+            Paint(ref flat, new Rectangle(0, 0, picture.Width, picture.Height), step, (float)large, 1);
+            target = screen;
+            width = across;
+            stamps[key] = picture;
+        }
+        float cos, sin, scale = size / step, open = 1, light = 1;
+        if (scene == Scene.Rain)
+        {
+            float fall = (float)Math.Sqrt(it.SpeedX * it.SpeedX + it.SpeedY * it.SpeedY) + 1e-3f;
+            cos = it.SpeedX / fall;
+            sin = it.SpeedY / fall;
+        }
+        else
+        {
+            float flip = (float)Math.Cos(it.Age * 1.7 + it.Phase);
+            open = scale * (0.3f + 0.7f * Math.Abs(flip));
+            light = flip > 0 ? 1 : 0.84f / 1.06f; // figura eshte bere me anen e ndriçuar
+            cos = (float)Math.Cos(it.Spin);
+            sin = (float)Math.Sin(it.Spin);
+        }
+        Stamps.Add(new Stamped { Picture = picture, X = it.X, Y = it.Y, AcrossX = cos * scale, AcrossY = sin * scale, DownX = -sin * open, DownY = cos * open, Strong = scene == Scene.Rain ? clear : clear * (0.65f + 0.35f * it.Depth), Light = light });
     }
 
     Sprite Draw(float size, bool star, double angle, int color)
@@ -581,8 +658,11 @@ sealed class DesktopShow
     {
         public readonly Rectangle Bounds, Place;
         public readonly NativeWindow Host = new NativeWindow();
-        readonly Surface surface;
-        public bool Covered;
+        ICanvas canvas;
+        public bool Covered, Broken;
+
+        public bool Fast { get { return canvas is Gpu.Canvas; } }
+
         bool fresh = true;
 
         /// <summary>place = vendi i ketij ekrani ne bote.</summary>
@@ -601,12 +681,23 @@ sealed class DesktopShow
                 ExStyle = Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT | Native.WS_EX_NOACTIVATE | Native.WS_EX_NOREDIRECTIONBITMAP,
                 X = bounds.X - whole.Left, Y = bounds.Y - whole.Top, Width = bounds.Width, Height = bounds.Height
             });
-            surface = new Surface(bounds.Width, bounds.Height);
+            if (gpu != null)
+            {
+                try
+                {
+                    canvas = new Gpu.Canvas(gpu, Host.Handle, place);
+                }
+                catch (Exception e)
+                {
+                    Trace.WriteLine(e);
+                }
+            }
+            canvas = canvas ?? new Surface(bounds.Width, bounds.Height);
             Native.SetWindowPos(Host.Handle, above, 0, 0, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOMOVE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
         }
 
         /// <summary>Kopjon vendet e ndryshuara te botes; pas nje pushimi, krejt ekranin.</summary>
-        public void Show(int[] world, int worldWidth, List<Rectangle> before, List<Rectangle> now)
+        public void Show(int[] world, int worldWidth, List<Rectangle> changed)
         {
             if (Covered)
             {
@@ -616,20 +707,19 @@ sealed class DesktopShow
             if (fresh)
             {
                 fresh = false;
-                surface.Take(world, worldWidth, Place, new List<Rectangle> { Place });
+                canvas.Take(world, worldWidth, Place, new List<Rectangle> { Place });
             }
             else
             {
-                surface.Take(world, worldWidth, Place, before);
-                surface.Take(world, worldWidth, Place, now);
+                canvas.Take(world, worldWidth, Place, changed);
             }
-            surface.Show(Host.Handle);
+            Broken = !canvas.Show(Host.Handle);
         }
 
         public void Dispose()
         {
+            canvas.Dispose();
             Host.DestroyHandle();
-            surface.Dispose();
         }
     }
 
@@ -638,8 +728,10 @@ sealed class DesktopShow
     {
         public readonly List<Sheet> Sheets = new List<Sheet>();
         readonly Scenery scenery;
+        readonly bool main; // ketu eshte ekrani kryesor: vetem aty luhet me shok
         readonly int width;
-        List<Rectangle> before = new List<Rectangle>();
+        static readonly List<Stamped> Nothing = new List<Stamped>();
+        readonly List<Rectangle> before = new List<Rectangle>(), changed = new List<Rectangle>();
         Sheet under;
         double last;
 
@@ -657,13 +749,20 @@ sealed class DesktopShow
                 // toka e çdo ekrani (mbi shiritin e detyrave) bie ne te njejten lartesi te botes
                 var place = new Rectangle(width, floor - (one.WorkingArea.Bottom - one.Bounds.Y), one.Bounds.Width, one.Bounds.Height);
                 home = one.Primary ? places.Count : home;
+                main |= one.Primary;
                 places.Add(place);
                 width += place.Width;
                 Sheets.Add(new Sheet(one.Bounds, place, parent, above));
             }
             scenery = new Scenery(width, floor + below, floor, unit);
             scenery.Span(places.ToArray(), home);
+            // grimcat i vizaton karta vetem kur te gjitha ekranet e botes jane ne te
+            scenery.Stamps = Sheets.TrueForAll(sheet => sheet.Fast) ? new List<Stamped>() : null;
         }
+
+        public void Keys(int now) { scenery.Keys(now); }
+
+        public void Meet(Link rival) { scenery.Rival = main ? rival : null; }
 
         public bool Covered { get { return Sheets.TrueForAll(sheet => sheet.Covered); } }
 
@@ -700,11 +799,45 @@ sealed class DesktopShow
                 scenery.See(i, !Sheets[i].Covered);
             }
             scenery.Render(s);
+            Merge(scenery.Marks);
+            if (gpu != null)
+            {
+                gpu.Load(scenery.Stamps ?? Nothing);
+            }
             foreach (Sheet sheet in Sheets)
             {
-                sheet.Show(scenery.Pixels, width, before, scenery.Marks);
+                sheet.Show(scenery.Pixels, width, changed);
             }
-            before = new List<Rectangle>(scenery.Marks);
+        }
+
+        /// <summary>Vendet e kuadrit te kaluar dhe te tanishem: nje fjolle qe leviz pak kopjohet nje here, jo dy.</summary>
+        void Merge(List<Rectangle> now)
+        {
+            changed.Clear();
+            int same = now.Count - before.Count;
+            for (int i = 0; i < now.Count; i++)
+            {
+                // grimcat jane gjithmone ne fund te listes dhe me te njejten radhe
+                Rectangle one = now[i];
+                int k = i - same;
+                if (k >= 0)
+                {
+                    Rectangle both = Rectangle.Union(one, before[k]);
+                    if (both.Width * both.Height <= one.Width * one.Height + before[k].Width * before[k].Height)
+                    {
+                        changed.Add(both);
+                        continue;
+                    }
+                    changed.Add(before[k]);
+                }
+                changed.Add(one);
+            }
+            for (int k = 0; k < -same; k++)
+            {
+                changed.Add(before[k]);
+            }
+            before.Clear();
+            before.AddRange(now);
         }
     }
 
@@ -753,9 +886,13 @@ sealed class DesktopShow
     readonly AutoResetEvent wake = new AutoResetEvent(false);
     readonly List<Sheet> sheets = new List<Sheet>();
     readonly List<World> worlds = new List<World>();
+    /// <summary>Loja me nje shok ne rrjet.</summary>
+    public volatile Link Rival;
     volatile Settings settings = new Settings();
     volatile bool running = true, rebuild;
     static IntPtr icons; // dritarja e Explorer-it me ikonat
+    static Gpu gpu;      // null kur karta grafike s'punon: atehere ekranet i kopjon vete Windows-i
+    int failed;
     Glove glove;
     World owner;         // bota ku nisi shtypja e miut
     bool was;
@@ -861,6 +998,27 @@ sealed class DesktopShow
         sheets.ForEach(s => s.Dispose());
         sheets.Clear();
         worlds.Clear();
+        Accelerate(false);
+    }
+
+    static void Accelerate(bool on)
+    {
+        if (gpu != null)
+        {
+            gpu.Dispose();
+            gpu = null;
+        }
+        if (on)
+        {
+            try
+            {
+                gpu = new Gpu();
+            }
+            catch (Exception e)
+            {
+                Trace.WriteLine(e);
+            }
+        }
     }
 
     /// <summary>I tregon çdo ekrani ku eshte miu, por vetem kur poshte tij eshte desktopi e jo nje dritare.</summary>
@@ -876,7 +1034,7 @@ sealed class DesktopShow
         else
         {
             owner = null;
-            if (s.Touch && icons != IntPtr.Zero && Native.GetAncestor(Native.WindowFromPoint(at), 2) == Native.GetAncestor(icons, 2))
+            if ((s.Touch || Rival != null && Rival.Playing) && icons != IntPtr.Zero && Native.GetAncestor(Native.WindowFromPoint(at), 2) == Native.GetAncestor(icons, 2))
             {
                 over = sheets.Find(sheet => !sheet.Covered && sheet.Bounds.Contains(at));
             }
@@ -886,6 +1044,14 @@ sealed class DesktopShow
             owner = worlds.Find(world => world.Sheets.Contains(over));
         }
         was = left;
+        bool plays = Rival != null && Rival.Playing;
+        // tastet shikohen vetem gjate lojes dhe vetem kur vete desktopi eshte dritarja aktive
+        int keys = plays && icons != IntPtr.Zero && Native.GetForegroundWindow() == Native.GetAncestor(icons, 2) ? Pressed() : 0;
+        worlds.ForEach(world => world.Keys(keys));
+        if (glove != null)
+        {
+            glove.Wakes = plays;
+        }
         World here = worlds.Find(world => world.Sheets.Contains(over));
         foreach (World world in worlds)
         {
@@ -906,6 +1072,17 @@ sealed class DesktopShow
         }
     }
 
+    /// <summary>Kater shigjetat dhe Space; asnje tast tjeter s'shikohet.</summary>
+    static int Pressed()
+    {
+        int now = 0;
+        for (int i = 0; i < 5; i++)
+        {
+            now |= Native.GetAsyncKeyState(new[] { 0x25, 0x27, 0x26, 0x28, 0x20 }[i]) < 0 ? 1 << i : 0;
+        }
+        return now;
+    }
+
     /// <summary>Explorer pyetet vetem kur miu ka levizur.</summary>
     bool Icon(Point at)
     {
@@ -920,6 +1097,12 @@ sealed class DesktopShow
     /// <summary>Dy here ne sekonde: a jane dritaret ne vend (Explorer mund te jete rinisur) dhe a shihet desktopi.</summary>
     void Look(Settings s)
     {
+        if (sheets.Exists(sheet => sheet.Broken))
+        {
+            // karta grafike u rinis (p.sh. u perditesua); pas disa heresh vazhdohet pa te
+            failed++;
+            rebuild = true;
+        }
         if (rebuild || sheets.Exists(sheet => !Native.IsWindow(sheet.Host.Handle)))
         {
             rebuild = false;
@@ -932,8 +1115,10 @@ sealed class DesktopShow
             {
                 return;
             }
+            Accelerate(failed < 4);
             worlds.AddRange(Worlds(parent, above));
             worlds.ForEach(world => sheets.AddRange(world.Sheets));
+            worlds.ForEach(world => world.Meet(Rival));
             glove = above == IntPtr.Zero ? null : new Glove(parent, icons);
         }
 

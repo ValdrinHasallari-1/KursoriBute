@@ -1,6 +1,6 @@
 # Kursori i butë
 
-Një kursor xhami për Windows 11: e thyen tekstin poshtë tij, anohet lehtë kur lëviz dhe shkrihet nga një figurë te tjetra. Maja rri gjithmonë te miu, pa vonesë. Po deshët, edhe desktopi merr jetë: bie borë, një fëmijë ndërton dordolecin, dhe ju mund t'i gjuani me topa bore.
+Një kursor xhami për Windows 11: e thyen tekstin poshtë tij, anohet lehtë kur lëviz dhe shkrihet nga një figurë te tjetra. Maja rri gjithmonë te miu, pa vonesë. Po deshët, edhe desktopi merr jetë: bie borë, një fëmijë ndërton dordolecin, dhe ju mund t'i gjuani me topa bore. Mund edhe të luftoni me një shok në rrjet: me anije, me topa bore ose me hark.
 
 ![Dritarja e cilësimeve](pamja.png)
 
@@ -39,7 +39,7 @@ Klikoni dy herë **`hiqe.cmd`**, pastaj fshini dosjen.
 
 Klikoni ikonën pranë orës. Kur e mbyllni dritaren, kursori vazhdon të punojë në prapavijë. Për ta mbyllur krejt: klik i djathtë te ikona → **Dil krejt nga programi**.
 
-Dritarja ka pesë skeda:
+Dritarja ka gjashtë skeda:
 
 **Kursori**
 - **Stili:** xham, xham i errët, me ngjyrë, neon, metal, i bardhë, i zi, ose kursori juaj i Windows-it.
@@ -81,6 +81,13 @@ Dritarja ka pesë skeda:
 | Shi | uji ngrihet dhe vijnë peshqit; fëmija del me anije dhe peshkon (herë peshk, herë një çizme); me çadër kërcen në pellgje; kalon varka prej letre |
 | Fishekzjarre | shkëndijat shkruajnë urimin e Vitit të Ri |
 
+**Me shokë** (në fillim e fikur)
+- Lufto me një shok në të njëjtin rrjet (shtëpi, zyrë ose VPN), secili në desktopin e vet. Ju jeni majtas, shoku përballë. Kush i humb pesë zemrat, e humb raundin.
+- **Armët:** anije me top (në shi), topa bore, ose hark e shigjeta me ventuzë (në gjethe). E zgjedh ai që fton.
+- **Si lidheni:** njëri klikon **Krijo ftesën dhe kopjoje** dhe ia dërgon shokut; tjetri e kopjon dhe klikon **Ngjit ftesën dhe hyr**. Të dy duhet të kenë versionin 5.4 ose më të ri.
+- **Me mi:** luftëtari ju ndjek në gjysmën tuaj, poshtë në desktop. Shtypeni, tërhiqeni mbrapa si llastik dhe lëshojeni.
+- **Me taste:** klikoni një herë në desktop. ← → lëvizin, ↑ ↓ shenjojnë; mbajeni shtypur Space dhe lëshojeni për të gjuajtur.
+
 **Të përgjithshme**
 - **Nisja me Windows-in**, **ikona pranë orës**, xhami në foto të ekranit, dhe ndalimi i desktopit kur laptopi punon me bateri.
 
@@ -109,10 +116,15 @@ Ruhen te `KursoriBute.txt` pranë programit.
 - `Veprimet.cs`: fëmija dhe çdo gjë që bën.
 - `Peshkimi.cs`: anija dhe peshqit.
 - `Miu.cs`: loja me miun në desktop.
+- `Ekrani.cs`: vizatimi me kartën grafike (Direct3D 11). Nëse karta nuk punon, ekranet i kopjon vetë Windows-i, më ngadalë.
+- `Lufta.cs`: lufta me një shok: anijet, topat e borës, harku dhe rezultati.
+- `Lidhja.cs`: lidhja TCP mes dy lojtarëve, ftesa dhe vula e mesazheve.
 - `Fjalet.cs`: rrëzimi, prishja e dordolecit dhe fjalët që thonë. Fjalët e reja shtohen në listat në fillim të skedarit.
 - `Cilesimet.cs`: dritarja, ikona dhe nisja me Windows-in.
 
-Miu i vërtetë nuk preket: klikimet bien gjithmonë aty ku është ai. I vetmi përjashtim është loja në desktop: mbi borën, ujin, tokën ose figurat, larg ikonave, shtypja merr topin ose prek figurën, në vend që të hapë drejtkëndëshin e zgjedhjes. Programi nuk përdor internet, nuk lexon tastierën (veç shkurtores) dhe nuk kërkon administrator. Copat e ekranit që lexohen për xhamin mbeten vetëm në memorie.
+Miu i vërtetë nuk preket: klikimet bien gjithmonë aty ku është ai. I vetmi përjashtim është loja në desktop: mbi borën, ujin, tokën ose figurat, larg ikonave, shtypja merr topin ose prek figurën, në vend që të hapë drejtkëndëshin e zgjedhjes. Programi nuk përdor internet dhe nuk kërkon administrator. Nga tastiera merr vetëm shkurtoren; gjatë lojës me shok edhe katër shigjetat dhe Space, dhe vetëm kur desktopi është dritarja aktive. Copat e ekranit që lexohen për xhamin mbeten vetëm në memorie.
+
+Rrjeti përdoret vetëm për lojën me shok, dhe vetëm pasi e nisni vetë. Porta TCP 47826 hapet vetëm në rrjetin që zgjidhni, sa kohë ka ftesë, dhe pranon vetëm adresa të rrjetit lokal ose VPN. Ftesa mban adresën dhe një sekret të rastit; pa të nuk lidhet askush. Çdo mesazh ka vulën e vet, por nuk fshihet: kush e përgjon rrjetin tuaj mund të shohë emrin dhe lëvizjet. Shokut i shkojnë vetëm emri dhe loja.
 
 Një proces i dytë, "roja", e kthen kursorin normal nëse programi mbyllet papritur.
 
@@ -121,5 +133,6 @@ Një proces i dytë, "roja", e kthen kursorin normal nëse programi mbyllet papr
 - Stilet e xhamit nuk duken në foto të ekranit dhe në ndarjen e ekranit, nëse nuk e ndizni te cilësimet. Stilet e plota duken gjithmonë.
 - Animacioni i rrotës punon me mi; prekja me dy gishta në touchpad mund të mos e ndezë.
 - Animacioni i desktopit është provuar vetëm në Windows 11; harxhon pak procesor sa kohë desktopi duket.
+- Loja me shok është për dy veta. Nëse nuk lidheni, zakonisht e ndal muri mbrojtës (firewall): lejojeni `KursoriBute.exe` në rrjetet private te kompjuteri që fton.
 - Mbi menynë Start, Task View dhe ekranin e kyçjes shihet kursori normal.
 - Kursorët e panjohur (lojëra, mjete vizatimi) mbeten siç i ka programi i tyre.

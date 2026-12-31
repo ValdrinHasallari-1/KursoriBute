@@ -54,7 +54,7 @@ public sealed partial class Scenery
     }
 
     /// <summary>Miu mban nje top.</summary>
-    public bool Holding { get { return held != null; } }
+    public bool Holding { get { return held != null || pulls || byKeys; } }
 
     /// <summary>A ka ketu dicka qe merret me dore, qe shtypja te mos shkoje te desktopi.</summary>
     public bool Grabs(double x, double y)
@@ -62,6 +62,10 @@ public sealed partial class Scenery
         if (!story || x < 0 || x >= width || y >= floor)
         {
             return false;
+        }
+        if (fighting)
+        {
+            return Mine(x, y);
         }
         if (Handful(x, y) || FishAt(x, y) != null || Under(x, y) != null || At(x, y, 0) != Who.Nobody)
         {
@@ -114,6 +118,12 @@ public sealed partial class Scenery
     void Touch(double dt)
     {
         dt = Math.Max(dt, 0.001);
+        if (fighting)
+        {
+            lastX = mouseX;
+            lastY = mouseY;
+            return; // miun e lexon Steer
+        }
         // topi hidhet me shpejtesine para leshimit, jo me levizjen qe vjen pas tij
         if (mouse && (held == null || down))
         {
@@ -854,6 +864,8 @@ sealed class Glove : NativeWindow, IDisposable
     }
 
     public bool Shown { get { return shown; } }
+    /// <summary>Gjate lojes me shok shtypja e ben desktopin aktiv, qe te punojne shigjetat.</summary>
+    public bool Wakes;
 
     public void Place(Point at)
     {
@@ -899,7 +911,7 @@ sealed class Glove : NativeWindow, IDisposable
                 m.Result = (IntPtr)1;
                 return;
             case WM_MOUSEACTIVATE:
-                m.Result = (IntPtr)3; // pa ia marre radhen dritares ku po punohet
+                m.Result = (IntPtr)(Wakes ? 1 : 3); // pa ia marre radhen dritares ku po punohet
                 return;
             case WM_LBUTTONDOWN:
                 Native.SetCapture(Handle);

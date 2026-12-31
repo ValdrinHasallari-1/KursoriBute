@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 
 public sealed partial class Scenery
 {
@@ -284,10 +285,16 @@ static partial class Figure
     }
 
     /// <summary>Anija e peshkimit, me keshtjelle majtas dhe vend per femijen djathtas.</summary>
-    public static Sprite Ship(double lean, double scale)
+    public static Sprite Ship(double lean, double scale, string name = "TEUTA", int color = 0x1F5FA8, bool left = false)
     {
         return new Sprite(260, 170, scale, g =>
         {
+            if (left)
+            {
+                g.TranslateTransform(260, 0);
+                g.ScaleTransform(-1, 1);
+                lean = -lean;
+            }
             g.TranslateTransform(130, 150);
             g.RotateTransform((float)lean);
             g.TranslateTransform(-130, -150);
@@ -304,16 +311,25 @@ static partial class Figure
                 Sprite.Oval(g, 0xBFE3FA, x, 102, 12.5, 12.5);
                 Sprite.Oval(g, 0xFFFFFF, x - 2, 100, 4, 3);
             }
-            Sprite.Shape(g, 0x1F5FA8, 10, 114, 122, 118, 200, 116, 252, 100, 228, 152, 212, 164, 40, 164, 22, 150); // trupi
+            Sprite.Shape(g, color, 10, 114, 122, 118, 200, 116, 252, 100, 228, 152, 212, 164, 40, 164, 22, 150); // trupi
             Sprite.Shape(g, 0xF7F3EA, 10, 114, 122, 118, 200, 116, 252, 100, 249, 108, 201, 123, 122, 125, 12, 121);
             Sprite.Shape(g, 0xB23A32, 20, 146, 231, 146, 226, 154, 212, 164, 40, 164, 22, 150);
             using (var font = new Font("Segoe UI Semibold", 15, GraphicsUnit.Pixel))
             {
-                g.DrawString("TEUTA", font, Brushes.White, 142, 124, StringFormat.GenericTypographic);
+                GraphicsState before = g.Save();
+                if (left)
+                {
+                    // emri lexohet drejt edhe kur anija shikon majtas
+                    g.TranslateTransform(142 + g.MeasureString(name, font, 1000, StringFormat.GenericTypographic).Width, 0);
+                    g.ScaleTransform(-1, 1);
+                    g.TranslateTransform(-142, 0);
+                }
+                g.DrawString(name, font, Brushes.White, 142, 124, StringFormat.GenericTypographic);
+                g.Restore(before);
             }
             Sprite.Oval(g, 0xF7F3EA, 60, 135, 18, 18); // gomon shpetimi
             Sprite.Oval(g, 0xE0262B, 60, 135, 18, 18, 120);
-            Sprite.Oval(g, 0x1F5FA8, 60, 135, 9, 9);
+            Sprite.Oval(g, color, 60, 135, 9, 9);
         });
     }
 }

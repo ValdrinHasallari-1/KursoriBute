@@ -401,13 +401,14 @@ public sealed partial class Scenery
     {
         double period = 150 * 50.0 / Math.Max(5, s.Often);
         since += dt / period;
-        kids = s.Has(7);
+        kids = s.Has(7) && !fighting;
         if (!kids && act != null)
         {
             Begin(large);
         }
-        switch (scene)
+        switch (fighting ? Scene.Season : scene)
         {
+            case Scene.Season: Battle(dt); break;
             case Scene.Snow: Snowfall(dt, period, s.Plow); break;
             case Scene.Leaves: LeafPile(dt); break;
             case Scene.Rain: Flood(dt, period); break;
@@ -611,12 +612,7 @@ public sealed partial class Scenery
     {
         bool leaving = travels && traveller > width * 0.92;
         level = act != null ? level : leaving ? Math.Max(0, level - dt / 6) : travels ? level : Math.Min(1, level + dt / (period * 0.8));
-        for (int x = 0; x < width; x++)
-        {
-            heap[x] = (float)(level * WaterDeep * large + Math.Min(1, level * 4) * 2 * large * (Math.Sin(x / (34 * large) + time * 1.7) + 0.6 * Math.Sin(x / (15 * large) - time * 2.3)));
-        }
-        Waves(dt);
-        SwimFish(dt);
+        Sea(dt);
         if (act != null)
         {
             return;
@@ -633,6 +629,17 @@ public sealed partial class Scenery
                 round++;
             }
         }
+    }
+
+    /// <summary>Uji ne lartesine e tanishme, me vale dhe peshq.</summary>
+    void Sea(double dt)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            heap[x] = (float)(level * WaterDeep * large + Math.Min(1, level * 4) * 2 * large * (Math.Sin(x / (34 * large) + time * 1.7) + 0.6 * Math.Sin(x / (15 * large) - time * 2.3)));
+        }
+        Waves(dt);
+        SwimFish(dt);
     }
 
     void Garden(double dt, double period)
@@ -822,7 +829,11 @@ public sealed partial class Scenery
         {
             PaintFish(f.X, FishY(f), f.Color, f.Phase, f.Way < 0, 1, (float)(clear * Math.Min(1, f.Age)));
         }
-        if (scene != Scene.Petals)
+        if (fighting)
+        {
+            PaintFighters(clear);
+        }
+        else if (scene != Scene.Petals)
         {
             PaintActs(clear);
         }
@@ -876,6 +887,10 @@ public sealed partial class Scenery
             }
         }
         PaintWords(clear);
+        if (fighting)
+        {
+            PaintBattle(clear);
+        }
     }
 
     void PaintTraveller(float clear)
@@ -965,20 +980,41 @@ public sealed partial class Scenery
         }
     }
 
+    uint[] tint;
+    float tintClear;
+
     void Water(float clear, int top, int from, int to)
     {
+        // ngjyra varet vetem nga thellesia, prandaj llogaritet nje here, me hap 1/16 pike
+        int steps = (int)(3 * WaterDeep * large) * 16;
+        if (tint == null || tint.Length != steps || tintClear != clear)
+        {
+            tint = new uint[steps];
+            tintClear = clear;
+            for (int i = 0; i < steps; i++)
+            {
+                float below = i / 16f - 1, line = Math.Max(0, 1 - Math.Abs(below - 1) / (1.6f * (float)large));
+                float strong = Math.Min(1, clear * Math.Min(1, below + 1) * (0.42f + 0.25f * below / (float)(WaterDeep * large) + 0.3f * line));
+                tint[i] = (uint)(strong * 255 + 0.5f) << 24 | (uint)((70 + 120 * line) * strong) << 16 | (uint)((140 + 90 * line) * strong) << 8 | (uint)((215 + 35 * line) * strong);
+            }
+        }
         // rresht pas rreshti: keshtu memoria lexohet me radhe
         for (int y = top; y < floor; y++)
         {
-            for (int x = from; x < to; x++)
+            for (int x = from, at = y * width + from; x < to; x++, at++)
             {
-                float surface = floor - Math.Max(0, heap[x]);
-                if (y < (int)surface)
+                int below = (int)((y - floor + 1 + Math.Max(0, heap[x])) * 16);
+                if (below <= 0)
                 {
                     continue;
                 }
-                float deep = (y - surface) / (float)(WaterDeep * large), line = Math.Max(0, 1 - Math.Abs(y - surface - 1) / (1.6f * (float)large));
-                Over(y * width + x, 70 + 120 * line, 140 + 90 * line, 215 + 35 * line, clear * Math.Min(1, y + 1 - surface) * (0.42f + 0.25f * deep + 0.3f * line));
+                uint over = tint[Math.Min(below, steps - 1)], under = (uint)target[at];
+                if (under != 0)
+                {
+                    uint keep = 255 - (over >> 24);
+                    over += ((under & 0xFF00FF) * keep >> 8 & 0xFF00FF) + ((under >> 8 & 0xFF00FF) * keep & 0xFF00FF00);
+                }
+                target[at] = (int)over;
             }
         }
         marks.Add(new Rectangle(from, top, to - from, floor - top));

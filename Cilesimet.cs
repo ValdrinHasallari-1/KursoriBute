@@ -36,6 +36,11 @@ public sealed class Settings
     public int Amount = 50, SceneSize = 100, SceneSpeed = 50, Wind = 10, Opacity = 90, Often = 50;
     /// <summary>Ngjarjet e ndezura, nje bit per secilen, sipas radhes: dordoleci, makina e bores, lulet, feneri, gjethet, varka, urimi.</summary>
     public int Stories = 255;
+    /// <summary>Loja me shok: 0 = anije me top, 1 = topa bore, 2 = hark e shigjeta; dhe emri qe sheh ai (bosh = ai i Windows-it).</summary>
+    public int Weapon;
+    public string Nick = "";
+
+    public string Name { get { return Link.Clean(Nick.Length > 0 ? Nick : Environment.UserName); } }
 
     public bool Has(int story) { return (Stories >> story & 1) != 0; }
 
@@ -72,6 +77,10 @@ public sealed class Settings
             {
                 string[] words = line.Split('=');
                 int value;
+                if (words.Length == 2 && words[0] == "emri" && words[1].Trim().Length > 0)
+                {
+                    s.Nick = Link.Clean(words[1]);
+                }
                 if (words.Length != 2 || !int.TryParse(words[1], out value))
                 {
                     continue;
@@ -94,6 +103,7 @@ public sealed class Settings
                     case "pranvera": s.Seasons[1] = (Scene)Limit(value, 1, (int)Scene.Fireworks); break;
                     case "vera": s.Seasons[2] = (Scene)Limit(value, 1, (int)Scene.Fireworks); break;
                     case "vjeshta": s.Seasons[3] = (Scene)Limit(value, 1, (int)Scene.Fireworks); break;
+                    case "arma": s.Weapon = Limit(value, 0, 2); break;
                     case "ngjarjet": s.Stories = Limit(value, 0, 255); break;
                     case "sashpesh": s.Often = Limit(value, 5, 100); break;
                     case "sasia": s.Amount = Limit(value, 0, 100); break;
@@ -127,7 +137,8 @@ public sealed class Settings
                 "mbushja=" + Density, "hija=" + Shadow, "lekundja=" + Wobble, "nefoto=" + (Shared ? 1 : 0),
                 "efekti=" + (int)Effect, "fuqia=" + Power, "klikimi=" + (OnClick ? 1 : 0), "gjurma=" + (OnMove ? 1 : 0), "efektirrotes=" + (OnWheel ? 1 : 0),
                 "desktopi=" + (Desktop ? 1 : 0), "miu=" + (Touch ? 1 : 0), "skena=" + (int)Scene, "dimri=" + (int)Seasons[0], "pranvera=" + (int)Seasons[1], "vera=" + (int)Seasons[2], "vjeshta=" + (int)Seasons[3],
-                "ngjarjet=" + Stories, "sashpesh=" + Often, "sasia=" + Amount, "madhesiaskenes=" + SceneSize, "shpejtesia=" + SceneSpeed, "era=" + Wind, "dukshmeria=" + Opacity, "bateria=" + (SaveBattery ? 1 : 0)
+                "ngjarjet=" + Stories, "sashpesh=" + Often, "sasia=" + Amount, "madhesiaskenes=" + SceneSize, "shpejtesia=" + SceneSpeed, "era=" + Wind, "dukshmeria=" + Opacity, "bateria=" + (SaveBattery ? 1 : 0),
+                "arma=" + Weapon, "emri=" + Nick
             });
         }
         catch (IOException) { }
@@ -218,6 +229,7 @@ sealed class Tray : ApplicationContext
     readonly NotifyIcon icon = new NotifyIcon();
     readonly Glider glider = new Glider();
     readonly DesktopShow desktop = new DesktopShow();
+    public readonly Link Link = new Link();
     readonly HotkeyWindow hotkey;
     readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
     readonly MenuItem pause, scene;
@@ -231,6 +243,7 @@ sealed class Tray : ApplicationContext
     public Tray(Process guard, WaitHandle asked, WaitHandle leave, bool open, bool pin)
     {
         this.pin = pin;
+        desktop.Rival = Link;
         Settings = Settings.Load();
         scene = new MenuItem("Animacioni në desktop", delegate
         {
@@ -342,6 +355,7 @@ sealed class Tray : ApplicationContext
     protected override void ExitThreadCore()
     {
         watch.Stop();
+        Link.Stop();
         SystemEvents.UserPreferenceChanged -= PreferenceChanged;
         SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         glider.Stop();
@@ -541,7 +555,8 @@ sealed class SettingsWindow : Form
     static readonly int[] Colors = { 0x3B82F6, 0x8B5CF6, 0xEC4899, 0xEF4444, 0xF59E0B, 0x22C55E, 0x14B8A6, 0xC8CDD6 };
     static readonly string[] Feels = { "Pa vonesë", "E butë", "E lëngshme" }, Wheels = { "Ikonë", "Lëvizje", "Fikur" };
     static readonly string[] EffectNames = { "Sipas modit", "Ujë", "Valë", "Shkëndija", "Dritë", "Borë", "Tym", "Fikur" };
-    static readonly string[] Pages = { "Kursori", "Animacionet", "Desktopi", "Stinët dhe ngjarjet", "Të përgjithshme" }, SceneNames = { "Sipas stinës", "Borë", "Petale", "Xixëllonja", "Gjethe", "Shi", "Fishekzjarre" };
+    static readonly string[] Pages = { "Kursori", "Animacionet", "Desktopi", "Stinët dhe ngjarjet", "Me shokë", "Të përgjithshme" }, SceneNames = { "Sipas stinës", "Borë", "Petale", "Xixëllonja", "Gjethe", "Shi", "Fishekzjarre" };
+    static readonly string[] Weapons = { "Anije me top", "Topa bore", "Hark e shigjeta" };
     static readonly string[] SeasonNames = { "Dimër", "Pranverë", "Verë", "Vjeshtë" };
     static readonly string[] StoryNames = { "Dordoleci i borës", "Makina e borës", "Lulet dhe flutura", "Iriqi me fener", "Gjethet dhe iriqi", "Uji dhe varka", "Urimi i Vitit të Ri", "Fëmija në veprim" };
     static readonly string[] StoryNotes =
@@ -568,7 +583,12 @@ sealed class SettingsWindow : Form
     readonly Tray tray;
     readonly List<Item> items = new List<Item>();
     readonly Dictionary<int, Bitmap> tiles = new Dictionary<int, Bitmap>(); // stilet, pastaj animacionet nga EffectTile
-    const int EffectTile = 100, SceneTile = 200;
+    const int EffectTile = 100, SceneTile = 200, Friends = 4;
+    readonly TextBox nick = new TextBox { MaxLength = 16, BorderStyle = BorderStyle.FixedSingle, Visible = false };
+    readonly System.Windows.Forms.Timer look = new System.Windows.Forms.Timer { Interval = 300 };
+    List<KeyValuePair<string, System.Net.IPAddress>> networks = Link.Networks();
+    int network;
+    string told = "", seenState = ""; // çka i thuhet perdoruesit pas nje klikimi
     int page;
     static int lastPage; // dritarja hapet te skeda ku u mbyll
     readonly bool lightTheme;
@@ -602,6 +622,145 @@ sealed class SettingsWindow : Form
         Location = Screen.PrimaryScreen.WorkingArea.Location;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         Build();
+        nick.BackColor = card;
+        nick.ForeColor = text;
+        nick.Text = S.Name;
+        nick.Visible = page == Friends;
+        nick.Leave += delegate { KeepNick(); };
+        Controls.Add(nick);
+        look.Tick += delegate
+        {
+            // lidhja jeton ne fillin e vet; dritarja vetem e shikon
+            string now = tray.Link.Now + tray.Link.Note + tray.Link.Friend;
+            if (now != seenState)
+            {
+                seenState = now;
+                told = tray.Link.Now == Link.Stage.Off ? told : "";
+                Invalidate();
+            }
+        };
+        look.Start();
+    }
+
+    void KeepNick()
+    {
+        string name = nick.Text.Trim().Length == 0 ? "" : Link.Clean(nick.Text);
+        if (name != S.Name)
+        {
+            S.Nick = name;
+            S.Save();
+        }
+        nick.Text = S.Name;
+    }
+
+    // ---- loja me shok
+
+    void BuildFriends()
+    {
+        for (int i = 0; i < Weapons.Length; i++)
+        {
+            int index = i;
+            Segment(new Rectangle(460 + i * 134, 200, 128, 34), Weapons[i], () => S.Weapon == index, () => S.Weapon = index, () => tray.Link.Now == Link.Stage.Off || tray.Link.Now == Link.Stage.Failed || tray.Link.Host);
+        }
+        Button(new Rectangle(24, 286, 396, 34), () => networks.Count == 0 ? "Nuk ka rrjet" : "Rrjeti: " + networks[network].Key + " · " + networks[network].Value + (networks.Count > 1 ? "  (ndërro)" : ""), () =>
+        {
+            networks = Link.Networks();
+            network = networks.Count == 0 ? 0 : (network + 1) % networks.Count;
+            Invalidate();
+        }, () => tray.Link.Now == Link.Stage.Off || tray.Link.Now == Link.Stage.Failed);
+        Button(new Rectangle(24, 328, 396, 40), () => tray.Link.Host ? "Kopjo ftesën përsëri" : "Krijo ftesën dhe kopjoje", () =>
+        {
+            KeepNick();
+            if (!tray.Link.Host || tray.Link.Now == Link.Stage.Failed)
+            {
+                if (networks.Count == 0)
+                {
+                    networks = Link.Networks();
+                    told = "Kompjuteri s'është në asnjë rrjet.";
+                    Invalidate();
+                    return;
+                }
+                tray.Link.Open(networks[Math.Min(network, networks.Count - 1)].Value, S.Name);
+                Arm();
+            }
+            try
+            {
+                Clipboard.SetText(tray.Link.Invite);
+            }
+            catch (ExternalException) { } // nje program tjeter e mban; ftesa shihet edhe ketu
+            Invalidate();
+        }, () => tray.Link.Now != Link.Stage.Joining && (tray.Link.Now != Link.Stage.Playing || tray.Link.Host));
+        Button(new Rectangle(460, 328, 396, 40), () => "Ngjit ftesën dhe hyr", () =>
+        {
+            KeepNick();
+            string words = "";
+            try
+            {
+                words = Clipboard.GetText();
+            }
+            catch (ExternalException) { }
+            if (tray.Link.Join(words, S.Name))
+            {
+                told = "";
+                Arm();
+            }
+            else
+            {
+                told = "Nuk ka ftesë të kopjuar. Ftesa ka 16 shenja, p.sh. K7QF-2M9X-ABCD-E1T4.";
+            }
+            Invalidate();
+        }, () => tray.Link.Now == Link.Stage.Off || tray.Link.Now == Link.Stage.Failed);
+        Button(new Rectangle(716, 440, 124, 34), () => "Ndale lojën", () => { tray.Link.Stop(); told = ""; Invalidate(); }, () => tray.Link.Now != Link.Stage.Off);
+    }
+
+    /// <summary>Loja luhet ne desktop, ndaj ai ndizet.</summary>
+    void Arm()
+    {
+        S.Desktop = true;
+        Changed();
+        S.Save();
+    }
+
+    void PaintFriends(Graphics g, Action<string, int, int> title, Action<string, int, int, int, int> note)
+    {
+        Link link = tray.Link;
+        title("Lufto me një shok", 24, 120);
+        note("Secili luan në desktopin e vet: ju jeni majtas, shoku përballë. Kush i humb pesë zemrat, e humb raundin.", 24, 144, 832, 24);
+        Write(g, "Emri që sheh shoku", plain, text, new Rectangle(24, 200, 150, 34), false);
+        title("Arma", 460, 172);
+        note("E zgjedh ai që fton.", 510, 174, 300, 24);
+        title("Unë ftoj", 24, 254);
+        title("Më ftuan", 460, 254);
+        note("Kopjoni ftesën që ju dërgoi shoku, pastaj klikoni këtu:", 460, 286, 396, 34);
+        note(link.Host ? "Dërgojani shokut. Vlen derisa ta ndalni lojën." : "Ftesa kopjohet vetë; dërgojani shokut si mesazh.", 24, 402, 396, 22);
+        if (link.Host)
+        {
+            Write(g, link.Invite, bold, accent, new Rectangle(24, 374, 396, 28), true);
+        }
+
+        string state, more = link.Note;
+        switch (link.Now)
+        {
+            case Link.Stage.Waiting: state = "Po presim shokun…"; break;
+            case Link.Stage.Joining: state = "Po lidhemi…"; break;
+            case Link.Stage.Playing: state = "Po luani me " + link.Friend; more = "Dilni te desktopi: mbyllni ose ulni dritaret."; break;
+            case Link.Stage.Failed: state = "Nuk u lidhëm"; break;
+            default: state = "Nuk jeni në lojë"; more = told; break;
+        }
+        using (GraphicsPath shape = Round(Real(new Rectangle(24, 430, 832, 54)), 10 * unit))
+        {
+            Fill(g, shape, card);
+            Line(g, shape, link.Now == Link.Stage.Playing ? accent : edge, 1.2f);
+        }
+        Write(g, state, bold, link.Now == Link.Stage.Playing ? accent : text, new Rectangle(42, 434, 660, more.Length > 0 ? 24 : 46), false);
+        note(more, 42, 456, 660, 22);
+
+        title("Si luhet", 24, 500);
+        note("Me mi: poshtë në gjysmën tuaj të desktopit luftëtari ju ndjek. Shtypeni, tërhiqeni mbrapa si llastik dhe lëshojeni.", 24, 526, 832, 22);
+        note("Me taste: klikoni një herë në desktop. ← → lëvizin, ↑ ↓ shenjojnë; mbajeni shtypur Space dhe lëshojeni për të gjuajtur.", 24, 548, 832, 22);
+        title("Lidhja", 24, 576);
+        note("Duhet të jeni në të njëjtin rrjet: shtëpi, zyrë ose VPN. Nëse Windows-i pyet, lejojeni programin në rrjetet private.", 24, 602, 832, 22);
+        note("Shoku sheh vetëm emrin dhe lojën. Pa ftesë nuk lidhet askush, dhe kur e ndalni lojën nuk pritet më askush.", 24, 624, 832, 22);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -642,6 +801,8 @@ sealed class SettingsWindow : Form
         bold = new Font("Segoe UI Semibold", 14 * unit, GraphicsUnit.Pixel);
         plain = new Font("Segoe UI", 13.5f * unit, GraphicsUnit.Pixel);
         small = new Font("Segoe UI", 12 * unit, GraphicsUnit.Pixel);
+        nick.Font = plain;
+        nick.SetBounds((int)(180 * unit), (int)(204 * unit), (int)(240 * unit), (int)(26 * unit));
         Forget();
     }
 
@@ -681,16 +842,17 @@ sealed class SettingsWindow : Form
         for (int i = 0; i < Pages.Length; i++)
         {
             int index = i;
-            Choice(new Rectangle(24 + i * 167, 76, 164, 34), Pages[i], () => page == index, () => { page = lastPage = index; focus = -1; Invalidate(); });
+            Choice(new Rectangle(24 + i * 139, 76, 137, 34), Pages[i], () => page == index, () => { page = lastPage = index; focus = -1; nick.Visible = page == Friends; Invalidate(); });
         }
-        Button(new Rectangle(24, 664, 150, 32), "Kthe fillestaret", () => { tray.Reset(); Changed(); S.Save(); });
+        Button(new Rectangle(24, 664, 150, 32), "Kthe fillestaret", () => { tray.Reset(); nick.Text = S.Name; Changed(); S.Save(); });
         Button(new Rectangle(706, 664, 150, 32), "Vazhdo në prapavijë", Close);
 
         BuildPage(0, BuildCursor);
         BuildPage(1, BuildEffects);
         BuildPage(2, BuildDesktop);
         BuildPage(3, BuildStories);
-        BuildPage(4, BuildGeneral);
+        BuildPage(Friends, BuildFriends);
+        BuildPage(5, BuildGeneral);
     }
 
     void BuildPage(int number, Action build)
@@ -1030,11 +1192,14 @@ sealed class SettingsWindow : Form
         items.Add(item);
     }
 
-    void Button(Rectangle box, string label, Action press)
+    void Button(Rectangle box, string label, Action press) { Button(box, () => label, press, () => true); }
+
+    void Button(Rectangle box, Func<string> label, Action press, Func<bool> enabled)
     {
         items.Add(new Item
         {
             Box = box,
+            Enabled = enabled,
             Press = x => press(),
             Paint = (g, over) =>
             {
@@ -1043,7 +1208,7 @@ sealed class SettingsWindow : Form
                     Fill(g, shape, card);
                     Line(g, shape, over ? faint : edge, 1);
                 }
-                Write(g, label, plain, text, box, true);
+                Write(g, label(), plain, enabled() ? text : faint, box, true);
             }
         });
     }
@@ -1092,7 +1257,10 @@ sealed class SettingsWindow : Form
                     note(StoryNotes[i], 24 + i % 2 * 436, 424 + i / 2 * 50, 350, 18);
                 }
                 break;
-            case 4:
+            case Friends:
+                PaintFriends(g, title, note);
+                break;
+            case 5:
                 title("Programi", 24, 124);
                 note("Kursori dhe animacionet nisen vetë kur ndizni kompjuterin.", 24, 188, 780, 20);
                 note("Përndryshe Windows-i mund ta fshehë te shigjeta ^.", 24, 250, 780, 20);
@@ -1170,6 +1338,15 @@ sealed class SettingsWindow : Form
         return items.FindIndex(i => i.Box.Contains(map) && Ready(i));
     }
 
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (nick.Focused)
+        {
+            KeepNick();
+        }
+        base.OnFormClosing(e);
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (held >= 0)
@@ -1198,6 +1375,7 @@ sealed class SettingsWindow : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         keys = false;
+        ActiveControl = null; // emri qe po shkruhej ruhet
         held = e.Button == MouseButtons.Left ? Under(e.Location) : -1;
         if (held >= 0)
         {
@@ -1231,6 +1409,18 @@ sealed class SettingsWindow : Form
 
     protected override bool ProcessCmdKey(ref Message m, Keys key)
     {
+        if (nick.Focused)
+        {
+            if (key == Keys.Enter || key == Keys.Tab || key == (Keys.Tab | Keys.Shift))
+            {
+                ActiveControl = null;
+                return true;
+            }
+            if (key != Keys.Escape)
+            {
+                return base.ProcessCmdKey(ref m, key);
+            }
+        }
         switch (key)
         {
             case Keys.Escape:
@@ -1268,6 +1458,7 @@ sealed class SettingsWindow : Form
     {
         if (disposing)
         {
+            look.Dispose();
             Forget();
         }
         base.Dispose(disposing);

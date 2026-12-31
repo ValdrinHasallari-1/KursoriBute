@@ -25,7 +25,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Kursori i bute")]
-[assembly: AssemblyVersion("5.2.0.0")]
+[assembly: AssemblyVersion("5.4.0.0")]
 
 static class Program
 {
@@ -1029,6 +1029,7 @@ static class Native
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(Point at, uint flags);
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr SetCapture(IntPtr window);
     [DllImport("user32.dll")] public static extern bool ReleaseCapture();
     [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr window, uint what, ref Guid kind, [MarshalAs(UnmanagedType.IUnknown)] out object found);

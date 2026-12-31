@@ -454,7 +454,7 @@ sealed class Backdrop : IDisposable
 }
 
 /// <summary>Nje figure ne memorie qe Windows-i mund ta lexoje dhe ta shfaqe.</summary>
-sealed class Surface : IDisposable
+sealed class Surface : ICanvas
 {
     public readonly int Width, Height;
     readonly IntPtr dc, bitmap, old, bits;
@@ -539,12 +539,12 @@ sealed class Surface : IDisposable
     }
 
     /// <summary>Shfaq te gjithe figuren pa e levizur dritaren.</summary>
-    public void Show(IntPtr window)
+    public bool Show(IntPtr window)
     {
         var from = new Point(0, 0);
         var size = new Size(Width, Height);
         var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 };
-        Native.UpdateLayeredWindow(window, IntPtr.Zero, IntPtr.Zero, ref size, dc, ref from, 0, ref blend, 2);
+        return Native.UpdateLayeredWindow(window, IntPtr.Zero, IntPtr.Zero, ref size, dc, ref from, 0, ref blend, 2);
     }
 
     public void Dispose()
