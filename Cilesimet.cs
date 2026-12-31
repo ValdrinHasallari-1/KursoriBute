@@ -8,6 +8,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -237,7 +238,7 @@ sealed class Tray : ApplicationContext
     readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
     readonly MenuItem pause, scene;
     SettingsWindow window;
-    bool pin, wasPaused;
+    bool pin, wasPaused, tidy;
 
     public Settings Settings { get; private set; }
 
@@ -294,6 +295,13 @@ sealed class Tray : ApplicationContext
             {
                 ExitThread();
             }
+            else if (tidy)
+            {
+                // figurat e dritares se mbyllur i kthehen Windows-it menjehere, jo kur te mbushet memoria
+                tidy = false;
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect();
+            }
             else if (this.pin)
             {
                 Startup.Pinned = true;
@@ -343,7 +351,7 @@ sealed class Tray : ApplicationContext
         if (window == null)
         {
             window = new SettingsWindow(this);
-            window.FormClosed += delegate { window = null; };
+            window.FormClosed += delegate { window = null; tidy = true; };
             window.Show();
         }
         if (window.WindowState == FormWindowState.Minimized)
@@ -593,6 +601,8 @@ sealed class SettingsWindow : Form
     readonly Dictionary<int, Bitmap> tiles = new Dictionary<int, Bitmap>(); // stilet, pastaj animacionet nga EffectTile
     const int EffectTile = 100, SceneTile = 200, Friends = 4;
     readonly TextBox nick = new TextBox { MaxLength = 16, BorderStyle = BorderStyle.FixedSingle, Visible = false };
+    readonly TextBox code = new TextBox { BorderStyle = BorderStyle.None, Visible = false }; // ftesa qe dergoi shoku
+    static readonly Rectangle CodeBox = new Rectangle(460, 286, 282, 34);
     readonly System.Windows.Forms.Timer look = new System.Windows.Forms.Timer { Interval = 300 };
     List<KeyValuePair<string, System.Net.IPAddress>> networks = Link.Networks();
     int network;
@@ -636,6 +646,26 @@ sealed class SettingsWindow : Form
         nick.Visible = page == Friends;
         nick.Leave += delegate { KeepNick(); };
         Controls.Add(nick);
+        code.BackColor = card;
+        code.ForeColor = text;
+        code.Visible = page == Friends;
+        code.TextChanged += delegate
+        {
+            // nga nje mesazh i tere mbetet vetem ftesa
+            string found = Link.Find(code.Text);
+            if (found != code.Text && found.Length == 19)
+            {
+                code.Text = found;
+                code.SelectionStart = found.Length;
+            }
+            told = "";
+            Invalidate();
+        };
+        code.GotFocus += delegate { Invalidate(); };
+        code.LostFocus += delegate { Invalidate(); };
+        code.HandleCreated += delegate { Native.SendMessage(code.Handle, 0x1501, (IntPtr)1, "Ngjiteni kodin këtu"); }; // EM_SETCUEBANNER
+        Controls.Add(code);
+        Shown += delegate { ActiveControl = page == Friends && Idle ? code : null; };
         look.Tick += delegate
         {
             // lidhja dhe desktopi jetojne ne fijet e veta; dritarja vetem i shikon
@@ -662,6 +692,44 @@ sealed class SettingsWindow : Form
     }
 
     // ---- loja me shok
+
+    bool Idle { get { return tray.Link.Now == Link.Stage.Off || tray.Link.Now == Link.Stage.Failed; } }
+
+    /// <summary>Hyn me kodin e fushes; kur ajo eshte bosh, me ate qe eshte kopjuar.</summary>
+    void EnterGame()
+    {
+        if (!Idle)
+        {
+            return;
+        }
+        KeepNick();
+        if (code.Text.Trim().Length == 0)
+        {
+            Paste();
+        }
+        if (tray.Link.Join(code.Text, S.Name))
+        {
+            told = "";
+            code.Text = "";
+            ActiveControl = null;
+            Arm();
+        }
+        else
+        {
+            told = code.Text.Trim().Length == 0 ? "Ngjiteni te fusha kodin që ju dërgoi shoku." : "Ky kod s'është i saktë. Ka 16 shenja, p.sh. K7QF-2M9X-ABCD-E1T4.";
+        }
+        Invalidate();
+    }
+
+    void Paste()
+    {
+        try
+        {
+            string words = Link.Find(Clipboard.GetText());
+            code.Text = words.Length == 19 ? words : "";
+        }
+        catch (ExternalException) { } // nje program tjeter e mban
+    }
 
     void BuildFriends()
     {
@@ -698,26 +766,13 @@ sealed class SettingsWindow : Form
             catch (ExternalException) { } // nje program tjeter e mban; ftesa shihet edhe ketu
             Invalidate();
         }, () => tray.Link.Now != Link.Stage.Joining && (tray.Link.Now != Link.Stage.Playing || tray.Link.Host));
-        Button(new Rectangle(460, 328, 396, 40), () => "Ngjit ftesën dhe hyr", () =>
+        Button(new Rectangle(752, 286, 104, 34), () => "Ngjit", () =>
         {
-            KeepNick();
-            string words = "";
-            try
-            {
-                words = Clipboard.GetText();
-            }
-            catch (ExternalException) { }
-            if (tray.Link.Join(words, S.Name))
-            {
-                told = "";
-                Arm();
-            }
-            else
-            {
-                told = "Nuk ka ftesë të kopjuar. Ftesa ka 16 shenja, p.sh. K7QF-2M9X-ABCD-E1T4.";
-            }
+            Paste();
+            told = code.Text.Length == 0 ? "Nuk ka kod të kopjuar. Ka 16 shenja, p.sh. K7QF-2M9X-ABCD-E1T4." : "";
             Invalidate();
-        }, () => tray.Link.Now == Link.Stage.Off || tray.Link.Now == Link.Stage.Failed);
+        }, () => Idle);
+        Button(new Rectangle(460, 328, 396, 40), () => "Hyr në lojë", EnterGame, () => Idle);
         Button(new Rectangle(716, 440, 124, 34), () => "Ndale lojën", () => { tray.Link.Stop(); told = ""; Invalidate(); }, () => tray.Link.Now != Link.Stage.Off);
     }
 
@@ -732,15 +787,20 @@ sealed class SettingsWindow : Form
     void PaintFriends(Graphics g, Action<string, int, int> title, Action<string, int, int, int, int> note)
     {
         Link link = tray.Link;
-        title("Lufto me një shok", 24, 120);
-        note("Secili luan në desktopin e vet: ju jeni majtas, shoku përballë. Kush i humb pesë zemrat, e humb raundin.", 24, 144, 832, 24);
+        title("Lufto me shokë", 24, 120);
+        note("Luftë nga larg, 2 deri në 4 veta në një dhomë. Të tjerët janë para dhe mbrapa jush, larg. Fiton kush mbetet i fundit në këmbë.", 24, 144, 832, 24);
         Write(g, "Emri që sheh shoku", plain, text, new Rectangle(24, 200, 150, 34), false);
         title("Arma", 460, 172);
         note("E zgjedh ai që fton.", 510, 174, 300, 24);
         title("Unë ftoj", 24, 254);
         title("Më ftuan", 460, 254);
-        note("Kopjoni ftesën që ju dërgoi shoku, pastaj klikoni këtu:", 460, 286, 396, 34);
-        note(link.Host ? "Dërgojani shokut. Vlen derisa ta ndalni lojën." : "Ftesa kopjohet vetë; dërgojani shokut si mesazh.", 24, 402, 396, 22);
+        using (GraphicsPath shape = Round(Real(CodeBox), 8 * unit))
+        {
+            Fill(g, shape, card);
+            Line(g, shape, code.Focused ? accent : faint, 1.2f);
+        }
+        note("Ngjiteni kodin që ju dërgoi shoku dhe hyni.", 460, 374, 396, 22);
+        note(link.Host ? "E njëjta ftesë vlen për të gjithë shokët, derisa ta ndalni lojën." : "Ftesa kopjohet vetë; dërgojani shokut si mesazh.", 24, 402, 396, 22);
         if (link.Host)
         {
             Write(g, link.Invite, bold, accent, new Rectangle(24, 374, 396, 28), true);
@@ -749,12 +809,13 @@ sealed class SettingsWindow : Form
         string state, more = link.Note;
         switch (link.Now)
         {
-            case Link.Stage.Waiting: state = "Po presim shokun…"; break;
+            case Link.Stage.Waiting: state = "Po presim shokët…"; break;
             case Link.Stage.Joining: state = "Po lidhemi…"; break;
-            case Link.Stage.Playing: state = "Po luani me " + link.Friend; more = "Dilni te desktopi: mbyllni ose ulni dritaret."; break;
+            case Link.Stage.Playing: state = "Po luani me " + link.Friend; more = (link.Host ? "Edhe të tjerë mund të hyjnë me të njëjtën ftesë (deri në 4 veta). " : "") + "Dilni te desktopi."; break;
             case Link.Stage.Failed: state = "Nuk u lidhëm"; break;
-            default: state = "Nuk jeni në lojë"; more = told; break;
+            default: state = "Nuk jeni në lojë"; break;
         }
+        more = Idle && told.Length > 0 ? told : more;
         using (GraphicsPath shape = Round(Real(new Rectangle(24, 430, 832, 54)), 10 * unit))
         {
             Fill(g, shape, card);
@@ -764,11 +825,11 @@ sealed class SettingsWindow : Form
         note(more, 42, 456, 660, 22);
 
         title("Si luhet", 24, 500);
-        note("Me mi: poshtë në gjysmën tuaj të desktopit luftëtari ju ndjek. Shtypeni, tërhiqeni mbrapa si llastik dhe lëshojeni.", 24, 526, 832, 22);
+        note("Me mi: sa më larg lojtarit ta çoni miun, aq më fort. Numri tregon ku bie topi; klikoni për të gjuajtur. Afër tokës ecni.", 24, 526, 832, 22);
         note("Me taste: klikoni një herë në desktop. ← → lëvizin, ↑ ↓ shenjojnë; mbajeni shtypur Space dhe lëshojeni për të gjuajtur.", 24, 548, 832, 22);
         title("Lidhja", 24, 576);
         note("Duhet të jeni në të njëjtin rrjet: shtëpi, zyrë ose VPN. Nëse Windows-i pyet, lejojeni programin në rrjetet private.", 24, 602, 832, 22);
-        note("Shoku sheh vetëm emrin dhe lojën. Pa ftesë nuk lidhet askush, dhe kur e ndalni lojën nuk pritet më askush.", 24, 624, 832, 22);
+        note("Të tjerët shohin vetëm emrin dhe lojën. Pa ftesë nuk lidhet askush, dhe kur e ndalni lojën nuk pritet më askush.", 24, 624, 832, 22);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -811,6 +872,8 @@ sealed class SettingsWindow : Form
         small = new Font("Segoe UI", 12 * unit, GraphicsUnit.Pixel);
         nick.Font = plain;
         nick.SetBounds((int)(180 * unit), (int)(204 * unit), (int)(240 * unit), (int)(26 * unit));
+        code.Font = plain;
+        code.SetBounds((int)((CodeBox.X + 12) * unit), (int)(CodeBox.Y * unit + (CodeBox.Height * unit - code.PreferredHeight) / 2), (int)((CodeBox.Width - 24) * unit), code.PreferredHeight);
         Forget();
     }
 
@@ -850,7 +913,7 @@ sealed class SettingsWindow : Form
         for (int i = 0; i < Pages.Length; i++)
         {
             int index = i;
-            Choice(new Rectangle(24 + i * 139, 76, 137, 34), Pages[i], () => page == index, () => { page = lastPage = index; focus = -1; nick.Visible = page == Friends; Invalidate(); });
+            Choice(new Rectangle(24 + i * 139, 76, 137, 34), Pages[i], () => page == index, () => { page = lastPage = index; focus = -1; nick.Visible = code.Visible = page == Friends; ActiveControl = page == Friends && Idle ? code : null; Invalidate(); });
         }
         Button(new Rectangle(24, 664, 150, 32), "Kthe fillestaret", () => { tray.Reset(); nick.Text = S.Name; Changed(); S.Save(); });
         Button(new Rectangle(706, 664, 150, 32), "Vazhdo në prapavijë", Close);
@@ -1420,7 +1483,12 @@ sealed class SettingsWindow : Form
 
     protected override bool ProcessCmdKey(ref Message m, Keys key)
     {
-        if (nick.Focused)
+        if (code.Focused && key == Keys.Enter)
+        {
+            EnterGame();
+            return true;
+        }
+        if (nick.Focused || code.Focused)
         {
             if (key == Keys.Enter || key == Keys.Tab || key == (Keys.Tab | Keys.Shift))
             {

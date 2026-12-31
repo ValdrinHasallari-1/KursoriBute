@@ -10,7 +10,7 @@ struct Stance
 {
     public double Step, Stride, Near, Far, Bend, Lean, Crouch, Tilt, Level;
     public int Holds, Dress;
-    public bool Left, Happy, Dizzy;
+    public bool Left, Happy, Dizzy, Angry;
     /// <summary>I rrezuar: 1 = pertoke nga ana ku shikon, -1 = mbrapsht.</summary>
     public double Roll;
 
@@ -79,6 +79,33 @@ static partial class Figure
         Sprite.Oval(g, mitten, hand.X, hand.Y, 8.6, 8.6);
     }
 
+    /// <summary>Mesi i kokes, ne njesi nga kembet, edhe kur femija eshte i rrezuar: x ne ekran, y lart.</summary>
+    public static PointF Crown(Stance p)
+    {
+        PointF at = Toward(Shoulder(p), 180 - p.Lean * 0.6, 17);
+        double turn = p.Roll * Math.PI / 2, x = at.X - Middle, y = at.Y - Sole, cos = Math.Cos(turn), sin = Math.Sin(turn);
+        return new PointF((float)((p.Left ? -1 : 1) * (x * cos - y * sin - 47 * p.Roll)), (float)(13 * Math.Abs(p.Roll) - x * sin - y * cos));
+    }
+
+    /// <summary>Shenja e nervozes, si ne vizatimet komike.</summary>
+    public static Sprite Vein(double scale)
+    {
+        return new Sprite(26, 26, scale, g =>
+        {
+            g.TranslateTransform(13, 13);
+            for (int i = 0; i < 4; i++)
+            {
+                Sprite.Line(g, 0xFFFFFF, 6, 3, 10, 3.6f, 3.6f, 10, 3);
+                g.RotateTransform(90);
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                Sprite.Line(g, 0xE0262B, 3.2, 3, 10, 3.6f, 3.6f, 10, 3);
+                g.RotateTransform(90);
+            }
+        });
+    }
+
     public static Sprite Child(Stance p, double scale)
     {
         return new Sprite(Wide, Tall, scale, g =>
@@ -120,6 +147,7 @@ static partial class Figure
 
     static void Face(Graphics g, Stance p, PointF at, int cap, int skin)
     {
+        skin = p.Angry ? Sprite.Mix(skin, 0xF0523E, 0.42) : skin;
         float x = at.X, y = at.Y;
         if (p.Dress == 3)
         {
@@ -137,6 +165,13 @@ static partial class Figure
             Sprite.Line(g, 0x33261E, 1.6, x + 6.5f, y - 3, x + 11.5f, y + 2);
             Sprite.Line(g, 0x33261E, 1.6, x + 11.5f, y - 3, x + 6.5f, y + 2);
             Sprite.Oval(g, 0x8E3A34, x + 9.5, y + 8, 5, 6);
+        }
+        else if (p.Angry)
+        {
+            Sprite.Oval(g, 0x33261E, x + 9, y + 0.5, 3.8, 4.2);
+            Sprite.Line(g, 0x33261E, 2.6, x + 3, y - 6.5f, x + 13, y - 2);
+            Sprite.Oval(g, 0x5E1F1C, x + 9.5, y + 8, 9, 5.5);
+            Sprite.Line(g, 0xFFFFFF, 2, x + 6.5f, y + 7.6f, x + 12.5f, y + 7.6f); // dhembet e shtrenguar
         }
         else if (p.Happy)
         {

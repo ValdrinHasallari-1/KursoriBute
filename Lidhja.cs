@@ -1,5 +1,7 @@
-// Lidhja TCP mes dy lojtareve: ftesa, njohja me kod dhe mesazhet e lojes.
+// Lidhja TCP mes lojtareve: ftesa, njohja me kod dhe mesazhet e lojes.
 //
+// Ai qe fton eshte qendra e dhomes: te tjeret lidhen vetem me te dhe ai ua percjell mesazhet njeri-tjetrit. Kush e dergoi
+// nje mesazh e shkruan qendra, jo derguesi, ndaj askush s'gjuan dot ne emer te tjetrit.
 // Dera hapet vetem kur perdoruesi krijon nje ftese, vetem ne adresen e zgjedhur, dhe pranon vetem kompjutere te rrjetit
 // (shtepia, zyra, VPN). Ftesa mban adresen dhe nje sekret te rastit; pa te s'hyn kush. Çdo mesazh ka vulen e vet (HMAC),
 // madhesi te kufizuar dhe vetem numra: asgje qe vjen nga rrjeti s'ekzekutohet dhe s'ruhet.
@@ -8,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -19,9 +22,11 @@ using System.Threading;
 struct Packet
 {
     public const byte Where = 1, Shot = 2, Hurt = 3, Ping = 9;
-    public const int Size = 24;
+    public const int Size = 28;
 
-    public byte Kind, Hearts, Wins, Flags;
+    /// <summary>From = vendi i derguesit; To = te Hurt, vendi i atij qe gjuajti.</summary>
+    public byte Kind, Hearts, Wins, Flags, From, To;
+    public ushort Round;
     public int Id;
     public float A, B, C, D;
 
@@ -36,6 +41,9 @@ struct Packet
         BitConverter.GetBytes(B).CopyTo(to, at + 12);
         BitConverter.GetBytes(C).CopyTo(to, at + 16);
         BitConverter.GetBytes(D).CopyTo(to, at + 20);
+        to[at + 24] = From;
+        to[at + 25] = To;
+        BitConverter.GetBytes(Round).CopyTo(to, at + 26);
     }
 
     /// <summary>false kur mesazhi s'eshte i njohur ose ka numra te pakuptimte.</summary>
@@ -55,7 +63,10 @@ struct Packet
         p.B = BitConverter.ToSingle(from, 12);
         p.C = BitConverter.ToSingle(from, 16);
         p.D = BitConverter.ToSingle(from, 20);
-        return (p.Kind == Where || p.Kind == Shot || p.Kind == Hurt || p.Kind == Ping) && Sane(p.A) && Sane(p.B) && Sane(p.C) && Sane(p.D);
+        p.From = from[24];
+        p.To = from[25];
+        p.Round = BitConverter.ToUInt16(from, 26);
+        return p.From < Link.Most && p.To < Link.Most && (p.Kind == Where || p.Kind == Shot || p.Kind == Hurt || p.Kind == Ping) && Sane(p.A) && Sane(p.B) && Sane(p.C) && Sane(p.D);
     }
 
     static bool Sane(float value) { return value > -10000 && value < 10000; } // NaN s'i kalon asnjeres
@@ -64,11 +75,14 @@ struct Packet
 sealed class Link : IDisposable
 {
     public const int Port = 47826;
+    /// <summary>Sa lojtare ze nje dhome, bashke me ate qe fton.</summary>
+    public const int Most = 4;
     public enum Stage { Off, Waiting, Joining, Playing, Failed }
 
     const int SecretLong = 6, NonceLong = 16, SealLong = 16, LongestName = 16, MostWaiting = 200;
     const string Letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    static readonly byte[] Magic = Encoding.ASCII.GetBytes("KBL1");
+    static readonly byte[] Magic = Encoding.ASCII.GetBytes("KBL4"); // 4: disa lojtare ne nje dhome, para dhe mbrapa njeri-tjetrit; versionet e vjetra s'e njohin
+    const byte Roster = 20, Full = 21; // mesazhet e qendres: kush eshte ne dhome, dhe "s'ka vend"
 
     /// <summary>Nje loje nga ftesa deri te mbyllja; ndalja e saj s'e prek ate qe nis pas saj.</summary>
     sealed class Work
@@ -79,24 +93,47 @@ sealed class Link : IDisposable
         public string Name;
         public volatile bool Stopped;
         public TcpListener Door;
+        public TcpClient Client; // lidhja qe po njihet; pastaj kalon te Peers
+        public readonly List<Peer> Peers = new List<Peer>();
+    }
+
+    /// <summary>Nje lidhje e njohur: te qendra nga nje per çdo mysafir, te mysafiri vetem ajo me qendren.</summary>
+    sealed class Peer
+    {
         public TcpClient Client;
+        public NetworkStream Stream;
+        public HMAC Writes, Reads;
+        public ulong Sent, Got;
+        public string Name;
+        public int Seat;
+        public volatile bool Over;
+        public readonly Queue<byte[]> Leaving = new Queue<byte[]>();
+        public readonly AutoResetEvent Ready = new AutoResetEvent(false);
     }
 
     /// <summary>Ana tjeter e mbylli deren para se te na njihte.</summary>
     sealed class Refused : Exception { }
 
+    sealed class Crowded : Exception { }
+
     readonly object gate = new object();
-    readonly Queue<Packet> arrived = new Queue<Packet>(), leaving = new Queue<Packet>();
-    readonly AutoResetEvent ready = new AutoResetEvent(false);
+    readonly Queue<Packet> arrived = new Queue<Packet>();
     Work work;
     Stage stage;
-    string friend = "", note = "";
-    int session;
+    string note = "";
+    int session, seat, changes;
+    string[] crew = new string[Most]; // emri per çdo vend; null = bosh
 
     public Stage Now { get { lock (gate) { return stage; } } }
     public bool Playing { get { return Now == Stage.Playing; } }
     public bool Host { get { lock (gate) { return work != null && work.Host; } } }
-    public string Friend { get { lock (gate) { return friend; } } }
+    /// <summary>Emrat e te tjereve, me presje.</summary>
+    public string Friend { get { lock (gate) { return stage == Stage.Playing ? string.Join(", ", crew.Where((name, at) => name != null && at != seat)) : ""; } } }
+    /// <summary>Vendi im ne dhome; 0 eshte ai qe fton.</summary>
+    public int Seat { get { lock (gate) { return seat; } } }
+    /// <summary>Rritet sa here hyn a del dikush.</summary>
+    public int Changes { get { lock (gate) { return changes; } } }
+    public string[] Crew { get { lock (gate) { return (string[])crew.Clone(); } } }
     public string Note { get { lock (gate) { return note; } } }
     /// <summary>Rritet me çdo lidhje te re, qe loja te nise nga fillimi.</summary>
     public int Session { get { lock (gate) { return session; } } }
@@ -125,6 +162,15 @@ sealed class Link : IDisposable
             words.Append(Letters[value]);
         }
         return words.ToString();
+    }
+
+    /// <summary>Ftesa brenda nje mesazhi, p.sh. "Hajde: K7QF-2M9X-ABCD-E1T4"; kur s'ka te tille, vete fjalet.</summary>
+    public static string Find(string words)
+    {
+        words = words ?? "";
+        var found = System.Text.RegularExpressions.Regex.Match(words.Length > 2000 ? words.Substring(0, 2000) : words, @"(?<![0-9A-Za-z])[0-9A-Za-z]{4}(-?[0-9A-Za-z]{4}){3}(?![0-9A-Za-z])");
+        string all = found.Success ? found.Value.Replace("-", "").ToUpperInvariant() : "";
+        return all.Length == 16 ? all.Substring(0, 4) + "-" + all.Substring(4, 4) + "-" + all.Substring(8, 4) + "-" + all.Substring(12) : words.Trim();
     }
 
     public static bool Unpack(string words, out IPAddress at, out byte[] secret)
@@ -269,14 +315,15 @@ sealed class Link : IDisposable
             old = work;
             work = null;
             stage = Stage.Off;
-            friend = note = "";
+            note = "";
+            crew = new string[Most];
+            changes++;
             if (old != null)
             {
                 old.Stopped = true;
                 Shut(old);
             }
         }
-        ready.Set();
     }
 
     public void Dispose() { Stop(); }
@@ -290,6 +337,11 @@ sealed class Link : IDisposable
         if (old.Client != null)
         {
             old.Client.Close();
+        }
+        foreach (Peer peer in old.Peers)
+        {
+            peer.Client.Close();
+            peer.Ready.Set();
         }
     }
 
@@ -311,13 +363,93 @@ sealed class Link : IDisposable
     {
         lock (gate)
         {
-            if (stage != Stage.Playing || leaving.Count >= MostWaiting)
+            if (stage == Stage.Playing)
             {
-                return;
+                p.From = (byte)seat;
+                Pass(work, p, null);
             }
-            leaving.Enqueue(p);
         }
-        ready.Set();
+    }
+
+    /// <summary>Ua dergon te gjitheve, veç atij prej te cilit erdhi. Thirret me gate te mbyllur.</summary>
+    static void Pass(Work of, Packet p, Peer but)
+    {
+        var line = new byte[Packet.Size];
+        p.Write(line, 0);
+        foreach (Peer peer in of.Peers)
+        {
+            if (peer != but && peer.Leaving.Count < MostWaiting)
+            {
+                peer.Leaving.Enqueue(line);
+                peer.Ready.Set();
+            }
+        }
+    }
+
+    /// <summary>Qendra u tregon te gjitheve kush eshte ne dhome. Thirret me gate te mbyllur.</summary>
+    void Announce(Work of)
+    {
+        crew = new string[Most];
+        crew[0] = of.Name;
+        of.Peers.ForEach(peer => crew[peer.Seat] = peer.Name);
+        changes++;
+        foreach (Peer peer in of.Peers)
+        {
+            var words = new List<byte> { Roster, (byte)peer.Seat };
+            for (int i = 0; i < Most; i++)
+            {
+                byte[] name = Encoding.UTF8.GetBytes(crew[i] ?? "");
+                words.Add((byte)name.Length);
+                words.AddRange(name);
+            }
+            peer.Leaving.Enqueue(words.ToArray());
+            peer.Ready.Set();
+        }
+    }
+
+    /// <summary>Mysafiri lexon listen e dhomes; false kur s'eshte e rregullt.</summary>
+    bool Seated(Work of, byte[] words)
+    {
+        var names = new string[Most];
+        int at = 2;
+        for (int i = 0; i < Most; i++)
+        {
+            int many = at < words.Length ? words[at++] : 256;
+            if (at + many > words.Length)
+            {
+                return false;
+            }
+            names[i] = many == 0 ? null : Clean(Encoding.UTF8.GetString(words, at, many));
+            at += many;
+        }
+        if (words[1] == 0 || words[1] >= Most || names[words[1]] == null || names[0] == null)
+        {
+            return false;
+        }
+        lock (gate)
+        {
+            if (work != of)
+            {
+                return false;
+            }
+            crew = names;
+            seat = words[1];
+            changes++;
+            Start();
+        }
+        return true;
+    }
+
+    /// <summary>Loja nis kur dhoma ka te pakten dy veta. Thirret me gate te mbyllur.</summary>
+    void Start()
+    {
+        if (stage != Stage.Playing)
+        {
+            arrived.Clear();
+            stage = Stage.Playing;
+            note = "";
+            session++;
+        }
     }
 
     public bool Next(out Packet p)
@@ -330,9 +462,102 @@ sealed class Link : IDisposable
         }
     }
 
-    // ---- filli i lidhjes
+    // ---- fijet e lidhjes
 
     void Serve(Work me)
+    {
+        if (me.Host)
+        {
+            Receive(me);
+        }
+        else
+        {
+            Visit(me);
+        }
+    }
+
+    /// <summary>Qendra: hap deren dhe i njeh mysafiret nga nje; secili pastaj ka fillin e vet.</summary>
+    void Receive(Work me)
+    {
+        try
+        {
+            var door = new TcpListener(me.At, Port) { ExclusiveAddressUse = true };
+            door.Start(Most);
+            lock (gate)
+            {
+                me.Door = door;
+                if (me.Stopped)
+                {
+                    door.Stop();
+                    return;
+                }
+            }
+        }
+        catch (SocketException e)
+        {
+            Say(me, Stage.Failed, e.SocketErrorCode == SocketError.AddressAlreadyInUse ? "Porta " + Port + " është e zënë nga një program tjetër." : "Rrjeti i zgjedhur s'u hap dot. Provoni një tjetër.");
+            return;
+        }
+        while (!me.Stopped)
+        {
+            TcpClient client = null;
+            try
+            {
+                client = me.Door.AcceptTcpClient();
+                if (!Near(((IPEndPoint)client.Client.RemoteEndPoint).Address))
+                {
+                    throw new Refused();
+                }
+                Peer peer = Greet(me, Keep(me, client));
+                lock (gate)
+                {
+                    me.Client = null;
+                    if (me.Stopped)
+                    {
+                        client.Close();
+                        return;
+                    }
+                    int free = Enumerable.Range(1, Most - 1).FirstOrDefault(i => me.Peers.TrueForAll(other => other.Seat != i));
+                    if (free > 0)
+                    {
+                        peer.Seat = free;
+                        // dy veta me te njejtin emer duhen dalluar: "Arben" dhe "Arben 3"
+                        if (peer.Name == me.Name || me.Peers.Exists(other => other.Name == peer.Name))
+                        {
+                            peer.Name = peer.Name.Substring(0, Math.Min(peer.Name.Length, LongestName - 2)).TrimEnd() + " " + (free + 1);
+                        }
+                        me.Peers.Add(peer);
+                        seat = 0;
+                        Announce(me);
+                        Start();
+                    }
+                }
+                if (peer.Seat == 0)
+                {
+                    Put(peer.Stream, peer.Writes, ref peer.Sent, new[] { Full });
+                    client.Close();
+                    continue;
+                }
+                new Thread(() => Attend(me, peer)) { IsBackground = true, Name = "lidhja-lexon" }.Start();
+                continue;
+            }
+            catch (Exception e)
+            {
+                if (client != null)
+                {
+                    client.Close();
+                }
+                if (me.Stopped)
+                {
+                    return;
+                }
+                Log(e);
+            }
+            Rest(me); // edhe kush provon kode me radhe pret nga nje sekonde
+        }
+    }
+
+    void Visit(Work me)
     {
         int refused = 0;
         var trying = Stopwatch.StartNew();
@@ -340,20 +565,29 @@ sealed class Link : IDisposable
         {
             try
             {
-                TcpClient client = me.Host ? Welcome(me) : Knock(me);
-                using (client)
+                using (TcpClient client = Knock(me))
                 {
-                    Play(me, client);
+                    Peer peer = Greet(me, client);
+                    lock (gate)
+                    {
+                        me.Peers.Add(peer);
+                    }
+                    Attend(me, peer);
                 }
                 refused = 0;
                 trying.Restart();
-                Say(me, me.Host ? Stage.Waiting : Stage.Joining, "Lidhja u mbyll.");
+                Say(me, Stage.Joining, "Lidhja u mbyll.");
+            }
+            catch (Crowded)
+            {
+                Say(me, Stage.Failed, "Dhoma është plot: luajnë më së shumti " + Most + " veta.");
+                return;
             }
             catch (Refused)
             {
-                if (!me.Host && ++refused >= 2)
+                if (++refused >= 2)
                 {
-                    Say(me, Stage.Failed, "Ftesa nuk u pranua. Kërkoni një të re.");
+                    Say(me, Stage.Failed, "Ftesa nuk u pranua. Kërkoni një të re dhe shikoni që të gjithë keni të njëjtin version.");
                     return;
                 }
             }
@@ -363,56 +597,33 @@ sealed class Link : IDisposable
                 {
                     return;
                 }
-                var socket = e as SocketException;
-                if (!(e is IOException || e is ObjectDisposedException || socket != null))
+                Log(e);
+                if (trying.Elapsed.TotalMinutes > 2)
                 {
-                    Trace.WriteLine(e);
-                }
-                if (me.Host && me.Door == null)
-                {
-                    Say(me, Stage.Failed, socket != null && socket.SocketErrorCode == SocketError.AddressAlreadyInUse ? "Porta " + Port + " është e zënë nga një program tjetër." : "Rrjeti i zgjedhur s'u hap dot. Provoni një tjetër.");
+                    Say(me, Stage.Failed, "Shoku nuk u gjet. Kontrolloni që jeni në të njëjtin rrjet.");
                     return;
                 }
-                if (!me.Host)
-                {
-                    if (trying.Elapsed.TotalMinutes > 2)
-                    {
-                        Say(me, Stage.Failed, "Shoku nuk u gjet. Kontrolloni që jeni në të njëjtin rrjet.");
-                        return;
-                    }
-                    Say(me, Stage.Joining, "Ende s'po përgjigjet.");
-                }
+                Say(me, Stage.Joining, "Ende s'po përgjigjet.");
             }
-            // edhe kush provon kode me radhe pret nga nje sekonde
-            for (int i = 0; i < 10 && !me.Stopped; i++)
-            {
-                Thread.Sleep(100);
-            }
+            Rest(me);
         }
     }
 
-    TcpClient Welcome(Work me)
+    static void Rest(Work me)
     {
-        if (me.Door == null)
+        for (int i = 0; i < 10 && !me.Stopped; i++)
         {
-            var door = new TcpListener(me.At, Port) { ExclusiveAddressUse = true };
-            door.Start(2);
-            lock (gate)
-            {
-                me.Door = door;
-                if (me.Stopped)
-                {
-                    door.Stop();
-                }
-            }
+            Thread.Sleep(100);
         }
-        TcpClient client = me.Door.AcceptTcpClient();
-        if (!Near(((IPEndPoint)client.Client.RemoteEndPoint).Address))
+    }
+
+    /// <summary>Gabimet e zakonshme te rrjetit s'shkruhen; te tjerat po.</summary>
+    static void Log(Exception e)
+    {
+        if (!(e is IOException || e is ObjectDisposedException || e is SocketException || e is Refused || e is InvalidOperationException))
         {
-            client.Close();
-            throw new Refused();
+            Trace.WriteLine(e);
         }
-        return Keep(me, client);
     }
 
     TcpClient Knock(Work me)
@@ -448,8 +659,8 @@ sealed class Link : IDisposable
         return client;
     }
 
-    /// <summary>Njohja, pastaj leximi derisa dikush te dale.</summary>
-    void Play(Work me, TcpClient client)
+    /// <summary>Njohja: te dy tregojne se e kane ftesen, pastaj emrat.</summary>
+    Peer Greet(Work me, TcpClient client)
     {
         client.NoDelay = true;
         NetworkStream stream = client.GetStream();
@@ -483,100 +694,120 @@ sealed class Link : IDisposable
             ofHost = derive.GetBytes(32);
             ofGuest = derive.GetBytes(32);
         }
-        using (var writes = new HMACSHA256(me.Host ? ofHost : ofGuest))
-        using (var reads = new HMACSHA256(me.Host ? ofGuest : ofHost))
+        var peer = new Peer { Client = client, Stream = stream, Writes = new HMACSHA256(me.Host ? ofHost : ofGuest), Reads = new HMACSHA256(me.Host ? ofGuest : ofHost) };
+        byte[] name = Encoding.UTF8.GetBytes(me.Name);
+        // mysafiri tregohet i pari: pa ftese s'mesohet as emri i mikpritesit
+        if (!me.Host)
         {
-            ulong sent = 0, got = 0;
-            byte[] name = Encoding.UTF8.GetBytes(me.Name);
-            // mysafiri tregohet i pari: pa ftese s'mesohet as emri i mikpritesit
-            if (!me.Host)
-            {
-                Put(stream, writes, ref sent, name);
-            }
-            string other = Clean(Encoding.UTF8.GetString(Get(stream, reads, ref got, limit)));
-            if (me.Host)
-            {
-                Put(stream, writes, ref sent, name);
-            }
-            lock (gate)
-            {
-                if (work != me)
-                {
-                    return;
-                }
-                arrived.Clear();
-                leaving.Clear();
-                friend = other;
-                stage = Stage.Playing;
-                note = "";
-                session++;
-            }
+            Put(stream, peer.Writes, ref peer.Sent, name);
+        }
+        peer.Name = Clean(Encoding.UTF8.GetString(Get(stream, peer.Reads, ref peer.Got, limit)));
+        if (me.Host)
+        {
+            Put(stream, peer.Writes, ref peer.Sent, name);
+        }
+        return peer;
+    }
 
-            bool over = false;
-            var writer = new Thread(() =>
+    /// <summary>Leximi derisa dikush te dale; shkrimi ka fillin e vet.</summary>
+    void Attend(Work me, Peer peer)
+    {
+        var writer = new Thread(() => Deliver(me, peer)) { IsBackground = true, Name = "lidhja-dergon" };
+        writer.Start();
+        try
+        {
+            while (true)
             {
-                try
+                byte[] words = Get(peer.Stream, peer.Reads, ref peer.Got, null);
+                if (!me.Host && words.Length == 1 && words[0] == Full)
                 {
-                    var line = new byte[Packet.Size];
-                    while (!over && !me.Stopped)
-                    {
-                        Packet next = new Packet { Kind = Packet.Ping };
-                        bool any;
-                        lock (gate)
-                        {
-                            any = leaving.Count > 0;
-                            next = any ? leaving.Dequeue() : next;
-                        }
-                        if (!any && ready.WaitOne(1500))
-                        {
-                            continue;
-                        }
-                        next.Write(line, 0);
-                        Put(stream, writes, ref sent, line);
-                    }
+                    throw new Crowded();
                 }
-                catch (Exception e)
+                if (!me.Host && words.Length > 2 && words[0] == Roster)
                 {
-                    if (!(e is IOException || e is ObjectDisposedException))
-                    {
-                        Trace.WriteLine(e);
-                    }
-                    client.Close(); // lexuesi zgjohet dhe e mbyll lojen
-                }
-            }) { IsBackground = true, Name = "lidhja-dergon" };
-            writer.Start();
-            try
-            {
-                while (true)
-                {
-                    Packet p;
-                    if (!Packet.Read(Get(stream, reads, ref got, null), out p))
+                    if (!Seated(me, words))
                     {
                         return;
                     }
-                    lock (gate)
+                    continue;
+                }
+                Packet p;
+                if (!Packet.Read(words, out p))
+                {
+                    return;
+                }
+                if (p.Kind == Packet.Ping)
+                {
+                    continue;
+                }
+                lock (gate)
+                {
+                    if (me.Host)
                     {
-                        if (p.Kind != Packet.Ping)
-                        {
-                            arrived.Enqueue(p);
-                            if (arrived.Count > MostWaiting)
-                            {
-                                arrived.Dequeue(); // desktopi eshte i mbuluar dhe s'po luhet
-                            }
-                        }
+                        p.From = (byte)peer.Seat;
+                        Pass(me, p, peer);
+                    }
+                    if (work != me || stage != Stage.Playing || p.From == seat)
+                    {
+                        continue;
+                    }
+                    arrived.Enqueue(p);
+                    if (arrived.Count > MostWaiting)
+                    {
+                        arrived.Dequeue(); // desktopi eshte i mbuluar dhe s'po luhet
                     }
                 }
             }
-            catch (Refused) { }
-            catch (IOException) { }
-            catch (ObjectDisposedException) { }
-            finally
+        }
+        catch (Refused) { }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
+        finally
+        {
+            peer.Over = true;
+            peer.Ready.Set();
+            peer.Client.Close();
+            writer.Join(3000);
+            lock (gate)
             {
-                over = true;
-                ready.Set();
-                client.Close();
-                writer.Join(3000);
+                me.Peers.Remove(peer);
+                if (me.Host && work == me)
+                {
+                    Announce(me);
+                    if (me.Peers.Count == 0)
+                    {
+                        stage = Stage.Waiting;
+                        note = "Të gjithë dolën.";
+                    }
+                }
             }
+        }
+    }
+
+    void Deliver(Work me, Peer peer)
+    {
+        try
+        {
+            var ping = new byte[Packet.Size];
+            new Packet { Kind = Packet.Ping }.Write(ping, 0);
+            while (!peer.Over && !me.Stopped)
+            {
+                byte[] next;
+                lock (gate)
+                {
+                    next = peer.Leaving.Count > 0 ? peer.Leaving.Dequeue() : null;
+                }
+                if (next == null && peer.Ready.WaitOne(1500))
+                {
+                    continue;
+                }
+                Put(peer.Stream, peer.Writes, ref peer.Sent, next ?? ping);
+            }
+        }
+        catch (Exception e)
+        {
+            Log(e);
+            peer.Client.Close(); // lexuesi zgjohet dhe e mbyll lidhjen
         }
     }
 

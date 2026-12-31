@@ -11,6 +11,9 @@ using System.Runtime.InteropServices;
 sealed class Sprite
 {
     public readonly int Width, Height;
+    /// <summary>Pjesa e figures qe mbahet ne memorie; jashte saj eshte bosh.</summary>
+    public readonly Rectangle Drawn;
+    /// <summary>Pikat e Drawn, rresht pas rreshti.</summary>
     public readonly int[] Pixels;
 
     /// <summary>E zbrazet, per t'u mbushur pike per pike.</summary>
@@ -18,15 +21,18 @@ sealed class Sprite
     {
         Width = width;
         Height = height;
+        Drawn = new Rectangle(0, 0, width, height);
         Pixels = new int[width * height];
     }
 
-    /// <summary>Permasat jane ne njesi te vizatimit; scale = pika per njesi.</summary>
-    public Sprite(double width, double height, double scale, Action<Graphics> draw)
+    /// <summary>
+    /// Permasat jane ne njesi te vizatimit; scale = pika per njesi. Hapesira bosh rreth figures s'ruhet: pozat e femijes jane me qindra
+    /// dhe me shume se gjysma e secilës eshte bosh. whole = ruaje krejt, per ata qe i lexojne vete pikat.
+    /// </summary>
+    public Sprite(double width, double height, double scale, Action<Graphics> draw, bool whole = false)
     {
         Width = Math.Max(1, (int)Math.Ceiling(width * scale));
         Height = Math.Max(1, (int)Math.Ceiling(height * scale));
-        Pixels = new int[Width * Height];
         using (var image = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb))
         {
             using (var g = Graphics.FromImage(image))
@@ -36,10 +42,47 @@ sealed class Sprite
                 draw(g);
             }
             BitmapData data = image.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.ReadOnly, image.PixelFormat);
-            Marshal.Copy(data.Scan0, Pixels, 0, Pixels.Length);
+            Drawn = whole ? new Rectangle(0, 0, Width, Height) : Used(data);
+            Pixels = new int[Drawn.Width * Drawn.Height];
+            for (int y = 0; y < Drawn.Height; y++)
+            {
+                Marshal.Copy(IntPtr.Add(data.Scan0, (Drawn.Y + y) * data.Stride + Drawn.X * 4), Pixels, y * Drawn.Width, Drawn.Width);
+            }
             image.UnlockBits(data);
         }
     }
+
+    /// <summary>Drejtkendeshi me i vogel me gjithçka qe eshte vizatuar.</summary>
+    static Rectangle Used(BitmapData data)
+    {
+        var row = new int[data.Width];
+        int left = data.Width, right = 0, top = data.Height, bottom = 0;
+        for (int y = 0; y < data.Height; y++)
+        {
+            Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
+            int first = 0, last = row.Length;
+            while (first < last && row[first] == 0)
+            {
+                first++;
+            }
+            if (first == last)
+            {
+                continue;
+            }
+            while (row[last - 1] == 0)
+            {
+                last--;
+            }
+            left = Math.Min(left, first);
+            right = Math.Max(right, last);
+            top = Math.Min(top, y);
+            bottom = y + 1;
+        }
+        return right == 0 ? Rectangle.Empty : Rectangle.FromLTRB(left, top, right, bottom);
+    }
+
+    /// <summary>Vendi i pjeses se vizatuar kur figura vendoset ne x, y.</summary>
+    public Rectangle At(int x, int y) { return new Rectangle(x + Drawn.X, y + Drawn.Y, Drawn.Width, Drawn.Height); }
 
     // ---- figurat; te gjitha shikojne djathtas
 
@@ -748,7 +791,15 @@ public sealed partial class Scenery
         {
             if (story && y >= stripTop && y < floor)
             {
-                Array.Copy(ground, (y - stripTop) * width + part.X, target, y * width + part.X, part.Width);
+                if (view == 0)
+                {
+                    Array.Copy(ground, (y - stripTop) * width + part.X, target, y * width + part.X, part.Width);
+                    continue;
+                }
+                for (int x = part.Left, from = (y - stripTop) * width; x < part.Right; x++)
+                {
+                    target[y * width + x] = ground[from + columns[x]];
+                }
             }
             else
             {
@@ -756,6 +807,8 @@ public sealed partial class Scenery
             }
         }
     }
+
+    bool slid; // kamera leviz: toka e ekranit te lojes vendoset e tera
 
     /// <summary>Rifreskon token ku ka ndryshuar dhe vizaton ata qe kalojne.</summary>
     void PaintStory(float clear)
@@ -777,6 +830,7 @@ public sealed partial class Scenery
                 stale.Add(new Rectangle((int)(Snowman - 60 * large), stripTop, (int)(122 * large), floor - stripTop));
             }
         }
+        slid |= view != 0 && stale.Count + landed.Count > 0;
         foreach (Rectangle wide in stale)
         {
             for (int i = 0; i < places.Length; i++)
@@ -825,6 +879,14 @@ public sealed partial class Scenery
             }
         }
 
+        if (slid)
+        {
+            slid = false;
+            var strip = new Rectangle(Home.Left, stripTop, Home.Width, floor - stripTop);
+            Restore(strip);
+            marks.Add(strip);
+        }
+        lens = view;
         foreach (Fish f in fish)
         {
             PaintFish(f.X, FishY(f), f.Color, f.Phase, f.Way < 0, 1, (float)(clear * Math.Min(1, f.Age)));
@@ -861,7 +923,7 @@ public sealed partial class Scenery
             Thing it = thing;
             float size = it.Size * (float)large, fade = Math.Min(1, 3 * (1 - it.Age / it.Life)) * clear;
             int half = (int)Math.Ceiling(size * 1.25f) + 1;
-            Rectangle one = Rectangle.Intersect(box, new Rectangle((int)it.X - half, (int)it.Y - half, 2 * half + 1, 2 * half + 1));
+            Rectangle one = Rectangle.Intersect(Frame, new Rectangle((int)it.X - lens - half, (int)it.Y - half, 2 * half + 1, 2 * half + 1));
             if (one.Width <= 0 || one.Height <= 0 || !Shows(one))
             {
                 continue;
@@ -871,6 +933,7 @@ public sealed partial class Scenery
                 Shine(it.X, it.Y, size, it.Color, fade * (float)(0.7 + 0.3 * Math.Sin(it.Age * 6 + it.Phase)));
                 continue;
             }
+            it.X -= lens;
             marks.Add(one);
             if (scene == Scene.Leaves)
             {
@@ -891,6 +954,7 @@ public sealed partial class Scenery
         {
             PaintBattle(clear);
         }
+        lens = 0;
     }
 
     void PaintTraveller(float clear)
@@ -942,18 +1006,23 @@ public sealed partial class Scenery
             return from;
         }
         var to = new Sprite(from.Width, from.Height);
-        int first = Math.Max(0, Array.FindIndex(from.Pixels, p => (uint)p >> 24 > 60)) / from.Width; // pa hapesiren bosh siper
-        for (int y = first; y < from.Height; y++)
+        Rectangle drawn = from.Drawn;
+        int first = drawn.Y + Math.Max(0, Array.FindIndex(from.Pixels, p => (uint)p >> 24 > 60)) / drawn.Width; // pa hapesiren bosh siper
+        for (int y = first; y < drawn.Bottom; y++)
         {
-            Array.Copy(from.Pixels, y * from.Width, to.Pixels, (from.Height - 1 - y + first) * from.Width, from.Width);
+            Array.Copy(from.Pixels, (y - drawn.Y) * drawn.Width, to.Pixels, (from.Height - 1 - y + first) * from.Width + drawn.X, drawn.Width);
         }
         return to;
     }
 
+    /// <summary>Kur kamera leviz, figurat e lojes s'dalin te ekrani ngjitur.</summary>
+    Rectangle Frame { get { return lens != 0 ? Home : box; } }
+
     void Shine(double x, double y, double size, int color, float strong)
     {
+        x -= lens;
         int half = (int)size + 1;
-        Rectangle one = Rectangle.Intersect(box, new Rectangle((int)x - half, (int)y - half, 2 * half, 2 * half));
+        Rectangle one = Rectangle.Intersect(Frame, new Rectangle((int)x - half, (int)y - half, 2 * half, 2 * half));
         if (one.Width <= 0 || one.Height <= 0 || !Shows(one))
         {
             return;
@@ -1003,7 +1072,7 @@ public sealed partial class Scenery
         {
             for (int x = from, at = y * width + from; x < to; x++, at++)
             {
-                int below = (int)((y - floor + 1 + Math.Max(0, heap[x])) * 16);
+                int below = (int)((y - floor + 1 + Math.Max(0, heap[view == 0 ? x : columns[x]])) * 16);
                 if (below <= 0)
                 {
                     continue;
@@ -1066,7 +1135,8 @@ public sealed partial class Scenery
     /// <summary>Vendos nje figure te levizshme ne ekran.</summary>
     void Put(Sprite picture, int x, int y, float clear)
     {
-        Rectangle one = Rectangle.Intersect(box, new Rectangle(x, y, picture.Width, picture.Height));
+        x -= lens;
+        Rectangle one = Rectangle.Intersect(Frame, picture.At(x, y));
         if (one.Width > 0 && one.Height > 0 && Shows(one))
         {
             Blit(picture, x, y, clear, one);
@@ -1076,12 +1146,12 @@ public sealed partial class Scenery
 
     void Blit(Sprite picture, int x, int y, float clear, Rectangle part)
     {
-        Rectangle one = Rectangle.Intersect(part, new Rectangle(x, y, picture.Width, picture.Height));
+        Rectangle all = picture.At(x, y), one = Rectangle.Intersect(part, all);
         uint strong = (uint)Math.Max(0, Math.Min(256, (int)(clear * 256)));
         int[] from_ = picture.Pixels;
         for (int py = one.Top; py < one.Bottom; py++)
         {
-            int from = (py - y) * picture.Width + one.X - x, at = (py - topRow) * width + one.X;
+            int from = (py - all.Y) * all.Width + one.X - all.X, at = (py - topRow) * width + one.X;
             for (int px = one.Left; px < one.Right; px++, from++, at++)
             {
                 uint over = (uint)from_[from];
@@ -1120,7 +1190,7 @@ public sealed partial class Scenery
             {
                 g.DrawString(words, font, Brushes.White, 0, 0, StringFormat.GenericTypographic);
             }
-        });
+        }, true);
         int right = 0, left = picture.Width;
         var spots = new List<Point>();
         double step = Math.Max(2, tall / 26);

@@ -390,6 +390,7 @@ public sealed partial class Scenery : Painter
     /// <summary>Fshin kuadrin e vjeter dhe vizaton te riun ne Pixels; Marks mban vendet e reja.</summary>
     public void Render(Settings s)
     {
+        slid |= Look();
         foreach (Rectangle old in marks)
         {
             Restore(old);
@@ -414,6 +415,10 @@ public sealed partial class Scenery : Painter
         for (int i = 0; i < count; i++)
         {
             Thing it = things[i];
+            if (view != 0)
+            {
+                Drift(ref it);
+            }
             if (Stamps != null && (it.X < -60 * large || it.X > width + 60 * large || !Shows(new Rectangle((int)it.X - 60, (int)it.Y - 60, 120, 120))))
             {
                 continue;
@@ -892,7 +897,8 @@ sealed class DesktopShow
     volatile bool running = true, rebuild;
     static IntPtr icons; // dritarja e Explorer-it me ikonat
     static Gpu gpu;      // null kur karta grafike s'punon: atehere ekranet i kopjon vete Windows-i
-    int failed, missed;
+    int failed, missed, faulty; // faulty = koha e deshtimit te fundit
+    long tidied; // sa memorie mbeti pas pastrimit te fundit
     /// <summary>Gjendja per dritaren e cilesimeve.</summary>
     public volatile string State = "po niset…";
     static string wrong = ""; // arsyeja e fundit pse diçka s'u hap
@@ -942,7 +948,7 @@ sealed class DesktopShow
             {
                 // kursori vazhdon edhe pa animacionin e desktopit; ky provohet edhe disa here
                 Trace.WriteLine(e);
-                failed++;
+                Fault();
                 State = "u ndal nga një gabim: " + e.Message;
             }
             try
@@ -955,15 +961,21 @@ sealed class DesktopShow
             }
             if (running)
             {
-                wake.WaitOne(failed < 8 ? 1000 : -1); // pas shume deshtimesh pret nje ndryshim te cilesimeve
+                wake.WaitOne(failed < 8 ? 1000 : 30000); // pas shume deshtimesh provon me rralle, por kurre s'heq dore
             }
         }
     }
 
+    void Fault()
+    {
+        failed++;
+        faulty = Environment.TickCount;
+    }
+
     void Play(Stopwatch clock)
     {
-        double checkedAt = -9;
-        int frame = 0;
+        double checkedAt = -9, rate = 60; // sa here ne sekonde rifreskohet ekrani, i matur vete
+        int frame = 0, flushes = 0, hasty = 0;
         while (running)
         {
             Native.MSG message;
@@ -976,24 +988,28 @@ sealed class DesktopShow
             {
                 Close();
                 wake.WaitOne();
+                flushes = failed = missed = 0; // ndezja nga perdoruesi eshte fillim i ri
                 continue;
             }
             double now = clock.Elapsed.TotalSeconds;
             if (now - checkedAt > 0.5 || rebuild)
             {
+                // kur desktopi ishte i mbuluar nuk ka çka matet, ndaj mbahet ritmi i fundit
+                rate = flushes > 10 ? flushes / (now - checkedAt) : rate;
+                flushes = 0;
                 checkedAt = now;
                 Look(s);
             }
             Scene scene = Scenery.For(s, DateTime.Now);
-            // rreth 30 kuadro ne sekonde, te lidhura me ekranin qe levizja te mos dridhet; topi ne dore ndjek miun me 60
-            bool full = ++frame % 2 == 0;
-            if (full || worlds.Exists(world => world.Holding))
+            // rreth 30 kuadro ne sekonde ne çdo ekran (60 Hz, 144 Hz…), te lidhura me te qe levizja te mos dridhet; topi ne dore ndjek miun me rreth 60
+            bool full = ++frame % Every(rate, 30) == 0, quick = frame % Every(rate, 60) == 0;
+            if (worlds.Exists(world => world.Holding) ? quick : full)
             {
                 Follow(s);
             }
             foreach (World world in worlds)
             {
-                if (!world.Covered && (full || world.Holding))
+                if (!world.Covered && (world.Holding ? quick : full))
                 {
                     world.At(now, scene, s);
                 }
@@ -1002,24 +1018,48 @@ sealed class DesktopShow
             {
                 Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, 400, 0x4FF, 4);
             }
-            else if (Native.DwmFlush() != 0)
+            else
             {
-                Thread.Sleep(16);
+                double from = clock.Elapsed.TotalSeconds;
+                bool broken = Native.DwmFlush() != 0;
+                // kur ekrani eshte i fikur, DwmFlush mund te kthehet pa pritur: pa kete, filli do te rrotullohej kot
+                hasty = clock.Elapsed.TotalSeconds - from < 0.0005 ? Math.Min(hasty + 1, 20) : 0;
+                if (broken || hasty == 20)
+                {
+                    Thread.Sleep(16);
+                }
+                flushes++;
             }
         }
     }
+
+    /// <summary>Çdo te satin rifreskim te ekranit vizatohet, qe te dalin afersisht wanted kuadro ne sekonde.</summary>
+    static int Every(double rate, double wanted) { return Math.Max(1, (int)Math.Round(rate / wanted)); }
 
     void Close()
     {
         if (glove != null)
         {
-            glove.Dispose();
+            Glove last = glove;
             glove = null;
+            last.Dispose();
         }
         owner = null;
-        sheets.ForEach(s => s.Dispose());
+        var old = new List<Sheet>(sheets);
+        // te zbrazura qe tani: nje gabim gjate mbylljes s'duhet te lere dritare te vdekura ne liste
         sheets.Clear();
         worlds.Clear();
+        foreach (Sheet sheet in old)
+        {
+            try
+            {
+                sheet.Dispose();
+            }
+            catch (Exception e)
+            {
+                Trace.WriteLine(e);
+            }
+        }
         Accelerate(false);
     }
 
@@ -1064,7 +1104,8 @@ sealed class DesktopShow
         }
         if (left && !was)
         {
-            owner = worlds.Find(world => world.Sheets.Contains(over));
+            // gjate lojes shtypja mbi nje ikone eshte e ikones, jo e armes
+            owner = glove != null && !glove.Shown && Rival != null && Rival.Playing ? null : worlds.Find(world => world.Sheets.Contains(over));
         }
         was = left;
         bool plays = Rival != null && Rival.Playing;
@@ -1117,15 +1158,36 @@ sealed class DesktopShow
         return icon;
     }
 
+    /// <summary>
+    /// Figurat e perdorura i lirojme sapo te behen 12 MB (pushimi zgjat pak milisekonda). Vete, .NET pret deri ne rreth 100 MB,
+    /// sepse kompjuteri ka memorie boll, dhe programi do te dukej shume me i rende se ç'eshte.
+    /// </summary>
+    void Tidy()
+    {
+        long now = GC.GetTotalMemory(false);
+        if (now - tidied > 12 << 20)
+        {
+            GC.Collect();
+            now = GC.GetTotalMemory(false);
+            tidied = now;
+        }
+        tidied = Math.Min(tidied, now);
+    }
+
     /// <summary>Dy here ne sekonde: a jane dritaret ne vend (Explorer mund te jete rinisur) dhe a shihet desktopi.</summary>
     void Look(Settings s)
     {
         if (sheets.Exists(sheet => sheet.Broken))
         {
             // karta grafike u rinis (p.sh. u perditesua); pas disa heresh vazhdohet pa te
-            failed++;
+            Fault();
             rebuild = true;
         }
+        else if (failed > 0 && sheets.Count > 0 && Environment.TickCount - faulty > 60000)
+        {
+            failed = 0; // nje minute pa gabime: te vjetrat s'numerohen me
+        }
+        Tidy();
         if (rebuild || sheets.Exists(sheet => !Native.IsWindow(sheet.Host.Handle)))
         {
             rebuild = false;
@@ -1148,15 +1210,22 @@ sealed class DesktopShow
             glove = above == IntPtr.Zero ? null : new Glove(parent, icons);
         }
 
-        bool rest = s.SaveBattery && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline || !Native.DesktopIsOpen();
+        // lojen e nisi vete perdoruesi, ndaj ajo vazhdon edhe me bateri
+        bool rest = s.SaveBattery && !(Rival != null && Rival.Playing) && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline || !Native.DesktopIsOpen();
         sheets.ForEach(sheet => sheet.Covered = rest);
         if (rest)
         {
             State = Native.DesktopIsOpen() ? "në pushim, sepse laptopi punon me bateri (ndryshohet te Të përgjithshme)." : "në pushim, ekrani është i kyçur.";
             return;
         }
+        // dritaret vijne nga lart poshte. "Shfaq desktopin" (Win+D) e ngre desktopin mbi ato qe s'ulen dot, ndaj ato nen te s'mbulojne gje
+        IntPtr ground = icons != IntPtr.Zero ? Native.GetAncestor(icons, 2) : Native.GetShellWindow();
         Native.EnumWindows((window, nothing) =>
         {
+            if (window == ground)
+            {
+                return false;
+            }
             if (!Native.IsWindowVisible(window) || Native.IsIconic(window))
             {
                 return true;
@@ -1177,7 +1246,7 @@ sealed class DesktopShow
                 {
                     Rectangle seen = Screen.FromRectangle(sheet.Bounds).WorkingArea;
                     seen.Inflate(-8, -8);
-                    sheet.Covered = area.Contains(seen);
+                    sheet.Covered = area.Contains(seen) && !Peeks(seen, ground);
                 }
             }
             return true;
@@ -1185,6 +1254,20 @@ sealed class DesktopShow
         int open = sheets.FindAll(sheet => !sheet.Covered).Count;
         State = open == 0 ? "në pushim, sepse dritaret e mbulojnë desktopin."
             : "duket në " + open + (open == 1 ? " ekran" : " ekrane") + (sheets.TrueForAll(sheet => sheet.Fast) ? ", me kartën grafike." : ", pa kartën grafike" + (wrong.Length > 0 ? " (" + wrong + ")." : "."));
+    }
+
+    /// <summary>A shihet desktopi ne ndonje nga pese pika: disa programe mbajne siper nje dritare te tejdukshme sa krejt ekrani.</summary>
+    static bool Peeks(Rectangle area, IntPtr ground)
+    {
+        for (int i = 0; i < 5; i++)
+        {
+            var at = new Point(area.X + area.Width * (i == 4 ? 2 : 1 + i % 2 * 2) / 4, area.Y + area.Height * (i == 4 ? 2 : 1 + i / 2 * 2) / 4);
+            if (Native.GetAncestor(Native.WindowFromPoint(at), 2) == ground)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

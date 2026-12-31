@@ -25,7 +25,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Kursori i bute")]
-[assembly: AssemblyVersion("5.5.0.0")]
+[assembly: AssemblyVersion("5.6.0.0")]
 
 static class Program
 {
@@ -1046,6 +1046,7 @@ static class Native
     public delegate bool WindowCallback(IntPtr window, IntPtr data);
     [DllImport("user32.dll")] public static extern bool EnumWindows(WindowCallback each, IntPtr data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string words);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr window, int message, IntPtr wParam, IntPtr lParam, uint flags, uint wait, out IntPtr result);
     [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int which);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT at);

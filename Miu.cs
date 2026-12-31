@@ -54,7 +54,7 @@ public sealed partial class Scenery
     }
 
     /// <summary>Miu mban nje top.</summary>
-    public bool Holding { get { return held != null || pulls || byKeys; } }
+    public bool Holding { get { return held != null || fighting && (pulls || byKeys || camera != 0); } }
 
     /// <summary>A ka ketu dicka qe merret me dore, qe shtypja te mos shkoje te desktopi.</summary>
     public bool Grabs(double x, double y)
@@ -65,7 +65,7 @@ public sealed partial class Scenery
         }
         if (fighting)
         {
-            return Mine(x, y);
+            return over <= 0 && Inside(x); // gjate lojes shtypja mbush armen kudo, veç mbi ikona
         }
         if (Handful(x, y) || FishAt(x, y) != null || Under(x, y) != null || At(x, y, 0) != Who.Nobody)
         {
