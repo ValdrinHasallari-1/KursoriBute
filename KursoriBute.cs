@@ -25,7 +25,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Kursori i bute")]
-[assembly: AssemblyVersion("4.2.0.0")]
+[assembly: AssemblyVersion("5.2.0.0")]
 
 static class Program
 {
@@ -396,6 +396,8 @@ sealed class Glider
     /// </summary>
     const double Lead = 0.012, MaxLead = 14;
     const double MorphTime = 0.14;
+    /// <summary>Sa sekonda pas levizjes se fundit te rrotes kthehet figura e zakonshme, dhe sa pika mund te levize miu nderkohe.</summary>
+    const double WheelTime = 0.45, WheelRoom = 30;
     const int OwnKinds = 3;
 
     public volatile bool Paused;
@@ -404,11 +406,18 @@ sealed class Glider
 
     // cilesimet qe perdor filli i vizatimit; ndryshohen nga Apply
     volatile bool refit, own, shared;
-    volatile int feel, size = 100, resizeSize = 100;
+    volatile int feel, size = 100, resizeSize = 100, wheel, wobble = 60;
 
     readonly Thread thread;
     readonly Shape[] shapes = Shape.All();
     readonly Glass glass = new Glass();
+    /// <summary>Animacionet kane dritaren e vet nen kursorin, qe madhesia e tyre te mos e ngadalesoje ate.</summary>
+    readonly Effects effects = new Effects();
+    IntPtr effectWindow;
+    Surface effectSurface;
+    int[] effectPixels;
+    bool effectShown;
+    int shows; // sa here duhet shfaqur efekti si shembull
     /// <summary>Kursoret e programeve qe jane pare deri tani dhe figura e tyre; -1 = i panjohur, mbetet si eshte.</summary>
     readonly Dictionary<IntPtr, int> known = new Dictionary<IntPtr, int>();
     volatile bool running = true;
@@ -449,6 +458,8 @@ sealed class Glider
         glass.Shadow = s.Shadow;
         glass.Wobble = s.Wobble;
         feel = s.Feel;
+        wheel = s.Wheel;
+        wobble = s.Wobble;
         size = s.Size;
         resizeSize = s.ResizeSize;
         bool ownNow = s.Look == Look.Own;
@@ -457,9 +468,13 @@ sealed class Glider
             own = ownNow;
             Reload = true;
         }
+        effects.Apply(s);
         shared = s.Shared;
         refit = true;
     }
+
+    /// <summary>Shfaq efektin nje here te kursori, sapo zgjidhet te cilesimet.</summary>
+    public void ShowEffect() { Interlocked.Exchange(ref shows, 1); }
 
     public void Stop()
     {
@@ -470,16 +485,20 @@ sealed class Glider
 
     void Run()
     {
-        var host = new NativeWindow();
+        NativeWindow host = new NativeWindow(), below = new NativeWindow();
         try
         {
-            host.CreateHandle(new CreateParams
+            var look = new CreateParams
             {
                 Caption = "Kursori i bute",
                 Style = Native.WS_POPUP,
                 ExStyle = Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOPMOST | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE
-            });
+            };
+            host.CreateHandle(look);
             window = host.Handle;
+            look.Caption = "Animacionet e kursorit";
+            below.CreateHandle(look);
+            effectWindow = below.Handle;
             Native.MagInitialize();
             using (backdrop = new Backdrop())
             {
@@ -495,6 +514,7 @@ sealed class Glider
             GiveBack();
             Native.MagUninitialize();
             host.DestroyHandle();
+            below.DestroyHandle();
         }
     }
 
@@ -510,6 +530,11 @@ sealed class Glider
         var at = new Point();
         bool visible = false, precise = false;
         int last = -1, from = 0;
+        // rrota e miut: koha dhe vendi i levizjes se fundit, figura e saj, hedhja e lehte ne ate drejtim
+        double turned = -9, bobX = 0, bobY = 0, bobSpeedX = 0, bobSpeedY = 0, energy = 0, phase = 0;
+        int wheelKind = -1;
+        var wheelFrom = new Point();
+        int clicks = 0, rolledX = 0, rolledY = 0; // per animacionet: klikimet dhe rrota qe nga kuadri i kaluar
 
         try
         {
@@ -518,6 +543,24 @@ sealed class Glider
                 Native.MSG message;
                 while (Native.PeekMessage(out message, IntPtr.Zero, 0, 0, 1))
                 {
+                    int across, notch;
+                    bool pressed;
+                    bool rolled = Native.ReadMouse(message, out across, out notch, out pressed);
+                    clicks += pressed ? 1 : 0;
+                    rolledX += across;
+                    rolledY -= notch;
+                    if (rolled && wheel != 2)
+                    {
+                        double kick = 260 * scale * wobble / 60, notches = (across != 0 ? across : notch) / 120.0;
+                        bobSpeedX = Math.Max(-3 * kick, Math.Min(3 * kick, bobSpeedX + across / 120.0 * kick));
+                        bobSpeedY = Math.Max(-3 * kick, Math.Min(3 * kick, bobSpeedY - notch / 120.0 * kick));
+                        energy = Math.Min(4, energy + Math.Abs(notches));
+                        bool zoom = across == 0 && (Native.GetAsyncKeyState(0x11) & 0x8000) != 0; // Ctrl + rrota = zmadhim
+                        wheelKind = zoom ? (notch > 0 ? Shape.ZoomIn : Shape.ZoomOut)
+                            : across != 0 ? (across > 0 ? Shape.WheelRight : Shape.WheelLeft) : (notch > 0 ? Shape.WheelUp : Shape.WheelDown);
+                        turned = clock.Elapsed.TotalSeconds;
+                        wheelFrom = message.pt;
+                    }
                     Native.DispatchMessage(ref message);
                 }
 
@@ -527,6 +570,8 @@ sealed class Glider
                 if (Paused || !here || AboveUs(info.pt))
                 {
                     GiveBack();
+                    HideEffects();
+                    clicks = rolledX = rolledY = 0;
                     visible = false;
                     Thread.Sleep(here ? 15 : 100);
                     continue;
@@ -568,8 +613,17 @@ sealed class Glider
                         Native.ShowWindow(window, 0);
                         visible = false;
                     }
+                    HideEffects();
+                    clicks = rolledX = rolledY = 0;
                     Thread.Sleep(10);
                     continue;
+                }
+                bool down = (Native.GetAsyncKeyState(1) & 0x8000) != 0 || (Native.GetAsyncKeyState(2) & 0x8000) != 0;
+                // klikimi ose levizja e miut e kthejne menjehere shigjeten, qe te shihet ku bie klikimi
+                bool rolling = now - turned < WheelTime && !down && Math.Abs(info.pt.X - wheelFrom.X) + Math.Abs(info.pt.Y - wheelFrom.Y) < WheelRoom;
+                if (rolling && wheel == 0 && !own)
+                {
+                    kind = wheelKind;
                 }
                 if (!visible)
                 {
@@ -587,7 +641,6 @@ sealed class Glider
                     morph = 0;
                 }
 
-                bool down = (Native.GetAsyncKeyState(1) & 0x8000) != 0 || (Native.GetAsyncKeyState(2) & 0x8000) != 0;
                 double goalX = info.pt.X, goalY = info.pt.Y, newX = (info.pt.X - at.X) / dt, newY = (info.pt.Y - at.Y) / dt;
                 if (feel == 0)
                 {
@@ -618,26 +671,37 @@ sealed class Glider
                     Step(ref bodyX, ref bodySpeedX, x, BodySpring, BodyDamping, step);
                     Step(ref bodyY, ref bodySpeedY, y, BodySpring, BodyDamping, step);
                     Step(ref press, ref pressSpeed, down ? 1 : 0, 40, 0.5, step);
+                    Step(ref bobX, ref bobSpeedX, 0, 24, 0.45, step);
+                    Step(ref bobY, ref bobSpeedY, 0, 24, 0.45, step);
                 }
+                energy *= Math.Exp(-5 * dt);
+                phase += dt * (1.4 + energy);
                 morph = Math.Min(1, morph + dt / MorphTime);
 
                 bool resting = Math.Abs(x - info.pt.X) < 0.3 && Math.Abs(y - info.pt.Y) < 0.3 && Math.Abs(bodyX - x) < 0.5 && Math.Abs(bodyY - y) < 0.5
                     && Math.Abs(speedX) + Math.Abs(speedY) + Math.Abs(bodySpeedX) + Math.Abs(bodySpeedY) < 12
-                    && Math.Abs((down ? 1 : 0) - press) < 0.01 && Math.Abs(pressSpeed) < 0.2 && morph >= 1;
+                    && Math.Abs((down ? 1 : 0) - press) < 0.01 && Math.Abs(pressSpeed) < 0.2 && morph >= 1
+                    && Math.Abs(bobX) + Math.Abs(bobY) < 0.3 && Math.Abs(bobSpeedX) + Math.Abs(bobSpeedY) < 12;
                 if (resting)
                 {
                     x = bodyX = info.pt.X;
                     y = bodyY = info.pt.Y;
-                    speedX = speedY = bodySpeedX = bodySpeedY = pressSpeed = 0;
+                    speedX = speedY = bodySpeedX = bodySpeedY = pressSpeed = bobX = bobY = bobSpeedX = bobSpeedY = 0;
                     press = down ? 1 : 0;
                 }
 
-                bool spins = !own && shapes[kind].Spins, moving = !resting || !visible || kind != last || spins;
-                bool changed = !own && !shared && Glass.Sees(glass.Look) && Refresh(x, y, mouseSpeedX, mouseSpeedY, now, !moving);
+                bool spins = !own && shapes[kind].Spins, still = Math.Abs(x - info.pt.X) < 0.3 && Math.Abs(y - info.pt.Y) < 0.3;
+                bool moving = !resting || !visible || kind != last || spins || rolling;
+                bool changed = !own && !shared && Glass.Sees(glass.Look) && Refresh(x, y, mouseSpeedX, mouseSpeedY, now, !moving || rolling && still);
+                if (rolling)
+                {
+                    pace = 0.04; // faqja poshte kursorit po leviz
+                }
                 if (moving || changed)
                 {
                     double eased = morph * morph * (3 - 2 * morph), large = SizeOf(from) + (SizeOf(kind) - SizeOf(from)) * eased;
-                    var pose = new Pose { X = x, Y = y, DragX = bodyX - x, DragY = bodyY - y, Scale = scale * large * (1 - 0.13 * press) };
+                    var pose = new Pose { X = x + bobX, Y = y + bobY, DragX = bodyX - x - 3 * bobX, DragY = bodyY - y - 3 * bobY, Scale = scale * large * (1 - 0.13 * press) };
+                    shapes[kind].Flow(phase);
                     Draw(kind, from, eased, pose, now);
                     last = kind;
                 }
@@ -648,6 +712,21 @@ sealed class Glider
                         Native.SWP_NOSIZE | Native.SWP_NOMOVE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW | Native.SWP_NOOWNERZORDER);
                     visible = true;
                 }
+
+                // kursori eshte vizatuar tashme; animacionet vijne pas tij dhe s'e vonojne
+                effects.Step(dt, x, y, scale);
+                if (clicks > 0 && effects.OnClick || Interlocked.Exchange(ref shows, 0) > 0)
+                {
+                    effects.Press(x, y);
+                }
+                if ((rolledX != 0 || rolledY != 0) && effects.OnWheel)
+                {
+                    bool aside = Math.Abs(rolledX) > Math.Abs(rolledY);
+                    effects.Wheel(x, y, aside ? Math.Sign(rolledX) : 0, aside ? 0 : Math.Sign(rolledY), Math.Max(Math.Abs(rolledX), Math.Abs(rolledY)) / 120.0);
+                }
+                clicks = rolledX = rolledY = 0;
+                DrawEffects();
+                moving |= effects.Alive;
 
                 if (moving != precise)
                 {
@@ -777,6 +856,45 @@ sealed class Glider
         surface.Present(window, (int)Math.Floor(pose.X) - side / 2, (int)Math.Floor(pose.Y) - side / 2, pixels);
     }
 
+    void DrawEffects()
+    {
+        if (!effects.Alive)
+        {
+            HideEffects();
+            return;
+        }
+        if (effectSurface == null)
+        {
+            effectSurface = new Surface(Effects.MaxWidth, Effects.MaxHeight);
+            effectPixels = new int[Effects.MaxWidth * Effects.MaxHeight];
+        }
+        Rectangle area = effects.Render(effectPixels);
+        if (area.IsEmpty)
+        {
+            return;
+        }
+        effectSurface.Present(effectWindow, area, effectPixels);
+        if (!effectShown || Native.GetWindow(window, 2) != effectWindow)
+        {
+            Native.SetWindowPos(effectWindow, window, 0, 0, 0, 0,
+                Native.SWP_NOSIZE | Native.SWP_NOMOVE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW | Native.SWP_NOOWNERZORDER);
+            effectShown = true;
+        }
+    }
+
+    void HideEffects()
+    {
+        if (effectShown)
+        {
+            Native.ShowWindow(effectWindow, 0);
+            effectShown = false;
+        }
+        if (effects.Alive)
+        {
+            effects.Clear();
+        }
+    }
+
     static void Step(ref double at, ref double speed, double target, double spring, double damping, double dt)
     {
         speed += (spring * spring * (target - at) - 2 * damping * spring * speed) * dt;
@@ -868,14 +986,17 @@ sealed class Glider
         under = null;
         backdrop.Forget();
         // i perjashtuar nga leximi, perndryshe xhami do te shihte vetveten; stilet e plota s'lexojne asgje dhe mbeten te dukshme
-        Native.SetWindowDisplayAffinity(window, own || shared || !Glass.Sees(glass.Look) ? 0 : Native.WDA_EXCLUDEFROMCAPTURE);
+        uint seenBy = own || shared || !Glass.Sees(glass.Look) ? 0 : Native.WDA_EXCLUDEFROMCAPTURE;
+        Native.SetWindowDisplayAffinity(window, seenBy);
+        Native.SetWindowDisplayAffinity(effectWindow, seenBy);
     }
 }
 
 static class Native
 {
-    public const int WM_HOTKEY = 0x312, WM_OPEN = 0x8001, WM_LEAVE = 0x8002, WM_DPICHANGED = 0x2E0, WS_POPUP = unchecked((int)0x80000000);
-    public const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
+    public const int WM_HOTKEY = 0x312, WM_OPEN = 0x8001, WM_LEAVE = 0x8002, WM_INPUT = 0xFF, WM_DPICHANGED = 0x2E0, WS_POPUP = unchecked((int)0x80000000);
+    public const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000,
+        WS_EX_NOREDIRECTIONBITMAP = 0x200000, WS_CHILD = 0x40000000, WS_DISABLED = 0x8000000;
     public const uint MOD_ALT = 1, MOD_CONTROL = 2, MOD_NOREPEAT = 0x4000;
     public const uint SPI_SETCURSORS = 0x57, IMAGE_CURSOR = 2, LR_LOADFROMFILE = 0x10, DI_NORMAL = 3;
     public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200, WDA_EXCLUDEFROMCAPTURE = 0x11, RIDEV_INPUTSINK = 0x100;
@@ -908,6 +1029,34 @@ static class Native
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(Point at, uint flags);
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] public static extern IntPtr SetCapture(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+    [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr window, uint what, ref Guid kind, [MarshalAs(UnmanagedType.IUnknown)] out object found);
+    [DllImport("user32.dll")] public static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screen, IntPtr to, ref Size size, IntPtr dc, ref Point from, int key, ref BLENDFUNCTION blend, int flags);
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+    public delegate bool WindowCallback(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(WindowCallback each, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string title);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr window, int message, IntPtr wParam, IntPtr lParam, uint flags, uint wait, out IntPtr result);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int which);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT at);
+    [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int which, out int value, int size);
+    [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+
+    /// <summary>False kur ekrani eshte i kyçur ose shfaqet nje kerkese UAC.</summary>
+    public static bool DesktopIsOpen()
+    {
+        IntPtr desktop = OpenInputDesktop(0, false, 0x100);
+        return desktop != IntPtr.Zero && CloseDesktop(desktop);
+    }
+
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr window, int id);
     [DllImport("user32.dll")] public static extern bool PeekMessage(out MSG message, IntPtr window, uint min, uint max, uint remove);
@@ -924,6 +1073,37 @@ static class Native
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr window, int which, ref int value, int size);
+    [DllImport("user32.dll")] static extern int GetRawInputData(IntPtr input, uint what, byte[] data, ref int size, int header);
+
+    static readonly byte[] raw = new byte[64];
+
+    /// <summary>Lexon butonat dhe rroten nga nje WM_INPUT: 120 = nje hap, djathtas dhe lart jane pozitive. Kthen false kur s'ka levizur rrota.</summary>
+    public static bool ReadMouse(MSG message, out int across, out int notch, out bool pressed)
+    {
+        across = notch = 0;
+        pressed = false;
+        if (message.message != WM_INPUT)
+        {
+            return false;
+        }
+        int size = raw.Length, header = 8 + 2 * IntPtr.Size;
+        if (GetRawInputData(message.lParam, 0x10000003, raw, ref size, header) <= 0 || BitConverter.ToInt32(raw, 0) != 0)
+        {
+            return false;
+        }
+        int flags = BitConverter.ToUInt16(raw, header + 4), turn = BitConverter.ToInt16(raw, header + 6);
+        pressed = (flags & 0x15) != 0; // majtas, djathtas ose ne mes
+        if ((flags & 0x400) != 0)
+        {
+            notch = turn;
+        }
+        else if ((flags & 0x800) != 0)
+        {
+            across = turn;
+        }
+        return turn != 0 && (flags & 0xC00) != 0;
+    }
+
     [DllImport("user32.dll")] public static extern bool RegisterRawInputDevices(ref RAWINPUTDEVICE device, uint count, int size);
     [DllImport("user32.dll")] public static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint wait, uint mask, uint flags);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint period);

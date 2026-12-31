@@ -1,8 +1,10 @@
 # Kursori i butë
 
-Një kursor xhami për Windows 11: e thyen tekstin poshtë tij, anohet lehtë kur lëviz dhe shkrihet nga një figurë te tjetra. Maja rri gjithmonë te miu, pa vonesë.
+Një kursor xhami për Windows 11: e thyen tekstin poshtë tij, anohet lehtë kur lëviz dhe shkrihet nga një figurë te tjetra. Maja rri gjithmonë te miu, pa vonesë. Po deshët, edhe desktopi merr jetë: bie borë, një fëmijë ndërton dordolecin, dhe ju mund t'i gjuani me topa bore.
 
 ![Dritarja e cilësimeve](pamja.png)
+
+![Skenat e desktopit](pamja-desktopi.png)
 
 ## Instalimi
 
@@ -37,10 +39,50 @@ Klikoni dy herë **`hiqe.cmd`**, pastaj fshini dosjen.
 
 Klikoni ikonën pranë orës. Kur e mbyllni dritaren, kursori vazhdon të punojë në prapavijë. Për ta mbyllur krejt: klik i djathtë te ikona → **Dil krejt nga programi**.
 
+Dritarja ka pesë skeda:
+
+**Kursori**
 - **Stili:** xham, xham i errët, me ngjyrë, neon, metal, i bardhë, i zi, ose kursori juaj i Windows-it.
-- **Madhësia** e kursorit dhe, veçmas, e shenjave resize.
-- **Mbushja, hija, lëkundja** dhe mënyra e lëvizjes.
-- **Nisja me Windows-in** dhe **ikona pranë orës**.
+- **Madhësia** e kursorit dhe, veçmas, e shenjave resize; **mbushja, hija, lëkundja** dhe mënyra e lëvizjes.
+
+**Animacionet**
+- **Çfarë del rreth kursorit:** ujë, valë, shkëndija, dritë, borë ose tym. "Sipas modit" e zgjedh vetë nga stili.
+- **Kur del:** kur klikoni, kur e lëvizni miun shpejt, kur rrotulloni rrotën. Fuqia caktohet veçmas.
+- **Rrota e miut:** kursori kthehet në një rrotë të vogël që tregon drejtimin, ose vetëm hidhet lehtë. Me Ctrl tregon zmadhimin.
+
+**Desktopi** (në fillim i fikur)
+- Animacion mbi sfondin tuaj, prapa ikonave: borë, petale, xixëllonja, gjethe, shi ose fishekzjarre, ose sipas stinës.
+- Sasia, madhësia, shpejtësia, era dhe dukshmëria.
+- Me disa ekrane krah njëri-tjetrit, skena është një e vetme: fëmija, makina, anija dhe topat kalojnë nga një ekran te tjetri. Dordoleci rri te ekrani kryesor.
+- Ndalet vetë në çdo ekran që e mbulojnë dritaret.
+- **Luaj me miun:** skena i përgjigjet miut kur ai është mbi desktop:
+
+| Skena | Çfarë bën miu |
+|---|---|
+| Borë | duke kaluar e shtyn borën; shtypeni mbi borë dhe tërhiqeni: mblidhet një top që rritet. Lëshojeni butë dhe rri, tre topa njëri mbi tjetrin bëhen dordolec; hidheni fort dhe thyhet |
+| Petale | mbajeni shtypur mbi kopsht: lulet ujiten; kaloni mbi një lule të rritur: hapet; te toka mbushni dorën me petale dhe hidhini |
+| Xixëllonja | i afrohen miut; mbajeni shtypur dhe mblidhen, lëshojeni dhe ikin; te bari merrni një top drite dhe hidheni |
+| Gjethe | kaloni mbi to: fluturojnë dhe bien më tej; shtypeni dhe tërhiqeni: mblidhet një grusht për t'u hedhur |
+| Shi | uji bën valë dhe spërkat; kapni një peshk me dorë dhe hidheni në anije, ose merrni ujë dhe hidheni |
+| Fishekzjarre | klikoni: raketa shpërthen aty |
+
+- **Kush goditet, flet:** një top i fortë e rrëzon fëmijën; dy a tre topa e prishin dordolecin, dhe fëmija vjen ta ndërtojë prapë. Makina, iriqi, varka, anija dhe flutura ndalen ose tremben. Secili thotë diçka shqip në një flluskë.
+
+**Stinët dhe ngjarjet**
+- Cila skenë del në secilën stinë, dhe sa shpesh vijnë ngjarjet.
+- Çdo ngjarje ndizet a fiket veçmas:
+
+| Skena | Çfarë ndodh |
+|---|---|
+| Borë | një fëmijë rrokullis topat, ndërton dordolecin dhe e vesh; bora e mbulon; vjen makina dhe e largon; herë luhet me topa bore, herë del dielli dhe e shkrin |
+| Petale | fëmija i ujit lulet, flutura i hap, në fund mblidhen në buqetë |
+| Xixëllonja | fëmija i mbledh në kavanoz dhe i lëshon; kalon iriqi me fener |
+| Gjethe | fëmija i mbledh me grabujë dhe hidhet në grumbull; iriqi i shpërndan |
+| Shi | uji ngrihet dhe vijnë peshqit; fëmija del me anije dhe peshkon (herë peshk, herë një çizme); me çadër kërcen në pellgje; kalon varka prej letre |
+| Fishekzjarre | shkëndijat shkruajnë urimin e Vitit të Ri |
+
+**Të përgjithshme**
+- **Nisja me Windows-in**, **ikona pranë orës**, xhami në foto të ekranit, dhe ndalimi i desktopit kur laptopi punon me bateri.
 
 Ruhen te `KursoriBute.txt` pranë programit.
 
@@ -61,14 +103,23 @@ Ruhen te `KursoriBute.txt` pranë programit.
 - `Figurat.cs`: figurat si largësi nga buza, prandaj janë të mprehta në çdo madhësi dhe shkrihen te njëra-tjetra.
 - `Xhami.cs`: thyerja e dritës, stilet dhe leximi i ekranit poshtë kursorit.
 - `Njohja.cs`: njeh nga pamja kursorët (resize, drag and drop, lëvizja e faqes) që Chrome, Edge, Excel, Explorer e të tjerë i sjellin vetë. Shembujt krijohen me `vegla/gjenero-njohjen.ps1`.
+- `Efektet.cs`: uji, shkëndijat dhe efektet e tjera rreth kursorit, në dritare të vetën që të mos e vonojnë.
+- `Desktopi.cs`: skenat e desktopit dhe dritarja mes sfondit dhe ikonave.
+- `Ngjarjet.cs`: çka mblidhet poshtë, dordoleci, makina, iriqi, varka, lulet dhe urimi.
+- `Veprimet.cs`: fëmija dhe çdo gjë që bën.
+- `Peshkimi.cs`: anija dhe peshqit.
+- `Miu.cs`: loja me miun në desktop.
+- `Fjalet.cs`: rrëzimi, prishja e dordolecit dhe fjalët që thonë. Fjalët e reja shtohen në listat në fillim të skedarit.
 - `Cilesimet.cs`: dritarja, ikona dhe nisja me Windows-in.
 
-Miu i vërtetë nuk preket: klikimet bien gjithmonë aty ku është ai. Programi nuk përdor internet, nuk lexon tastierën (veç shkurtores) dhe nuk kërkon administrator. Copat e ekranit që lexohen për xhamin mbeten vetëm në memorie.
+Miu i vërtetë nuk preket: klikimet bien gjithmonë aty ku është ai. I vetmi përjashtim është loja në desktop: mbi borën, ujin, tokën ose figurat, larg ikonave, shtypja merr topin ose prek figurën, në vend që të hapë drejtkëndëshin e zgjedhjes. Programi nuk përdor internet, nuk lexon tastierën (veç shkurtores) dhe nuk kërkon administrator. Copat e ekranit që lexohen për xhamin mbeten vetëm në memorie.
 
 Një proces i dytë, "roja", e kthen kursorin normal nëse programi mbyllet papritur.
 
 ## Kufizime
 
 - Stilet e xhamit nuk duken në foto të ekranit dhe në ndarjen e ekranit, nëse nuk e ndizni te cilësimet. Stilet e plota duken gjithmonë.
+- Animacioni i rrotës punon me mi; prekja me dy gishta në touchpad mund të mos e ndezë.
+- Animacioni i desktopit është provuar vetëm në Windows 11; harxhon pak procesor sa kohë desktopi duket.
 - Mbi menynë Start, Task View dhe ekranin e kyçjes shihet kursori normal.
 - Kursorët e panjohur (lojëra, mjete vizatimi) mbeten siç i ka programi i tyre.

@@ -14,6 +14,9 @@ public sealed class Shape
     /// <summary>Unaza e pritjes: qendra dhe rrezja. Rrezja 0 do te thote pa unaze.</summary>
     readonly float ringX, ringY, ringRadius;
     float turnX = 1, turnY;
+    /// <summary>Drejtimi i rrotes se miut (cos, sin; 0 = lart) dhe pika qe leviz brenda saj.</summary>
+    readonly float wheelX, wheelY;
+    float dotAt, dotSize = 1;
     readonly Func<float, float, float> far;
     float[] distance; // llogaritet heren e pare qe duhet, qe nisja te mbetet e shpejte
 
@@ -23,7 +26,7 @@ public sealed class Shape
     public readonly bool Resize;
 
     Shape(float hotX, float hotY, float edge, Func<float, float, float> far, bool thin = false, bool steady = true, bool resize = false,
-        float ringX = 0, float ringY = 0, float ringRadius = 0)
+        float ringX = 0, float ringY = 0, float ringRadius = 0, int wheel = -1)
     {
         HotX = hotX;
         HotY = hotY;
@@ -35,6 +38,9 @@ public sealed class Shape
         this.ringY = ringY;
         this.ringRadius = ringRadius;
         this.far = far;
+        Flows = wheel >= 0;
+        wheelX = (float)Math.Cos(wheel * Math.PI / 180);
+        wheelY = (float)Math.Sin(wheel * Math.PI / 180);
     }
 
     void Measure()
@@ -51,6 +57,17 @@ public sealed class Shape
     }
 
     public bool Spins { get { return ringRadius > 0; } }
+
+    /// <summary>Figure e rrotes se miut: brenda saj leviz nje pike.</summary>
+    public readonly bool Flows;
+
+    /// <summary>Vendi i pikes brenda rrotes: 0 = fillimi, 1 = fundi; ne skaje zvogelohet, qe perseritja te mos kerceje.</summary>
+    public void Flow(double phase)
+    {
+        double t = phase - Math.Floor(phase);
+        dotAt = (float)(4 - 8 * t);
+        dotSize = (float)(3.4 * Math.Sqrt(Math.Sin(Math.PI * t)) - 0.4);
+    }
 
     /// <summary>Kendi i unazes se pritjes, ne radiane.</summary>
     public void Turn(double angle)
@@ -72,6 +89,11 @@ public sealed class Shape
         float top = distance[at] + (distance[at + 1] - distance[at]) * u;
         float low = distance[at + Side] + (distance[at + Side + 1] - distance[at + Side]) * u;
         float d = top + (low - top) * v;
+        if (Flows)
+        {
+            float px = x - HotX, py = y - HotY;
+            return Math.Min(d, Length(wheelX * px + wheelY * py, wheelX * py - wheelY * px - dotAt) - dotSize);
+        }
         return ringRadius > 0 ? Math.Min(d, Ring(x - ringX, y - ringY)) : d;
     }
 
@@ -86,9 +108,10 @@ public sealed class Shape
 
     /// <summary>Kursoret qe programet i sjellin vete dhe qe Recognizer i njeh nga pamja; vijojne pas atyre te sistemit.</summary>
     public const int Columns = 14, Rows = 15, Grab = 16, Grabbing = 17, ZoomIn = 18, ZoomOut = 19, Cell = 20,
-        Move = 21, Copy = 22, Link = 23, Pan = 24;
+        Move = 21, Copy = 22, Link = 23, Pan = 24,
+        WheelUp = 35, WheelRight = 36, WheelDown = 37, WheelLeft = 38;
 
-    /// <summary>Se pari sipas radhes se SystemCursors.Ids, pastaj Columns deri Link, dhe ne fund levizja e faqes (Pan: te gjitha anet, lart-poshte, anash, tete drejtimet).</summary>
+    /// <summary>Se pari sipas radhes se SystemCursors.Ids, pastaj Columns deri Link, dhe ne fund levizja e faqes (Pan: te gjitha anet, lart-poshte, anash, tete drejtimet) dhe rrota e miut (Wheel…).</summary>
     public static Shape[] All()
     {
         const float c = 15;
@@ -129,7 +152,11 @@ public sealed class Shape
             new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 180)),
             new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 225)),
             new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 270)),
-            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 315))
+            new Shape(c, c, 3.4f, (x, y) => Toward(x - c, y - c, 315)),
+            new Shape(c, c, 3, (x, y) => Wheel(x - c, y - c, 0), wheel: 0),
+            new Shape(c, c, 3, (x, y) => Wheel(x - c, y - c, 90), wheel: 90),
+            new Shape(c, c, 3, (x, y) => Wheel(x - c, y - c, 180), wheel: 180),
+            new Shape(c, c, 3, (x, y) => Wheel(x - c, y - c, 270), wheel: 270)
         };
     }
 
@@ -202,6 +229,14 @@ public sealed class Shape
             d = Math.Min(d, Head(cos * x + sin * y, cos * y - sin * x + (degrees.Length == 4 ? 19 : 16)));
         }
         return d;
+    }
+
+    /// <summary>Rrota e miut: nje kapsule e zbrazet dhe nje koke shigjete ne drejtimin e levizjes.</summary>
+    static float Wheel(float x, float y, int degree)
+    {
+        double angle = degree * Math.PI / 180;
+        float cos = (float)Math.Cos(angle), sin = (float)Math.Sin(angle), u = cos * x + sin * y, v = cos * y - sin * x;
+        return Math.Min(Math.Abs(Line(u, v, 0, -4.2f, 0, 4.2f) - 6.4f) - 1.6f, Head(u, v + 24.5f));
     }
 
     static float OpenHand(float x, float y)

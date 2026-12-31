@@ -18,6 +18,43 @@ public sealed class Settings
 {
     public Look Look = Look.Glass;
     public int Color = 0x3B82F6, Feel = 0, Size = 100, ResizeSize = 115, Density = 45, Shadow = 60, Wobble = 60;
+    /// <summary>Kur rrotullohet rrota e miut: 0 = figura e rrotes, 1 = kursori hidhet lehte, 2 = asgje.</summary>
+    public int Wheel;
+    /// <summary>Animacioni rreth kursorit, sa i forte eshte dhe kur del.</summary>
+    public Effect Effect = Effect.Auto;
+    public int Power = 60;
+    public bool OnClick = true, OnMove = true, OnWheel = true;
+
+    /// <summary>Animacioni ne desktop, prapa ikonave.</summary>
+    public bool Desktop, SaveBattery = true;
+    /// <summary>Miu luan me skenen: hap boren, mbledh topa, shtyn gjethet.</summary>
+    public bool Touch = true;
+    public Scene Scene = Scene.Season;
+    /// <summary>Skena e secilës stine: dimer, pranvere, vere, vjeshte.</summary>
+    public readonly Scene[] Seasons = { Scene.Snow, Scene.Petals, Scene.Fireflies, Scene.Leaves };
+    /// <summary>Sasia, madhesia dhe dukshmeria ne perqind, shpejtesia (50 = e zakonshme), era (-100 majtas deri 100 djathtas) dhe sa shpesh vijne ngjarjet.</summary>
+    public int Amount = 50, SceneSize = 100, SceneSpeed = 50, Wind = 10, Opacity = 90, Often = 50;
+    /// <summary>Ngjarjet e ndezura, nje bit per secilen, sipas radhes: dordoleci, makina e bores, lulet, feneri, gjethet, varka, urimi.</summary>
+    public int Stories = 255;
+
+    public bool Has(int story) { return (Stories >> story & 1) != 0; }
+
+    public bool Plow { get { return Has(1); } }
+
+    /// <summary>A ka kjo skene ngjarje te ndezur.</summary>
+    public bool Tells(Scene scene)
+    {
+        switch (scene)
+        {
+            case Scene.Snow: return Has(0);
+            case Scene.Petals: return Has(2);
+            case Scene.Fireflies: return Has(3);
+            case Scene.Leaves: return Has(4);
+            case Scene.Rain: return Has(5);
+            case Scene.Fireworks: return Has(6);
+            default: return false;
+        }
+    }
     /// <summary>Kursori duket edhe ne foto te ekranit; xhami atehere s'mund ta lexoje sfondin.</summary>
     public bool Shared;
 
@@ -44,6 +81,27 @@ public sealed class Settings
                     case "stili": s.Look = (Look)Limit(value, 0, (int)Look.Own); break;
                     case "ngjyra": s.Color = Limit(value, 0, 0xFFFFFF); break;
                     case "levizja": s.Feel = Limit(value, 0, 2); break;
+                    case "rrota": s.Wheel = Limit(value, 0, 2); break;
+                    case "efekti": s.Effect = (Effect)Limit(value, 0, (int)Effect.None); break;
+                    case "fuqia": s.Power = Limit(value, 0, 100); break;
+                    case "klikimi": s.OnClick = value != 0; break;
+                    case "gjurma": s.OnMove = value != 0; break;
+                    case "efektirrotes": s.OnWheel = value != 0; break;
+                    case "desktopi": s.Desktop = value == 1; break;
+                    case "miu": s.Touch = value != 0; break;
+                    case "skena": s.Scene = (Scene)Limit(value, 0, (int)Scene.Fireworks); break;
+                    case "dimri": s.Seasons[0] = (Scene)Limit(value, 1, (int)Scene.Fireworks); break;
+                    case "pranvera": s.Seasons[1] = (Scene)Limit(value, 1, (int)Scene.Fireworks); break;
+                    case "vera": s.Seasons[2] = (Scene)Limit(value, 1, (int)Scene.Fireworks); break;
+                    case "vjeshta": s.Seasons[3] = (Scene)Limit(value, 1, (int)Scene.Fireworks); break;
+                    case "ngjarjet": s.Stories = Limit(value, 0, 255); break;
+                    case "sashpesh": s.Often = Limit(value, 5, 100); break;
+                    case "sasia": s.Amount = Limit(value, 0, 100); break;
+                    case "madhesiaskenes": s.SceneSize = Limit(value, 50, 200); break;
+                    case "shpejtesia": s.SceneSpeed = Limit(value, 10, 100); break;
+                    case "era": s.Wind = Limit(value, -100, 100); break;
+                    case "dukshmeria": s.Opacity = Limit(value, 20, 100); break;
+                    case "bateria": s.SaveBattery = value != 0; break;
                     case "madhesia": s.Size = Limit(value, 60, 200); break;
                     case "resize": s.ResizeSize = Limit(value, 60, 160); break;
                     case "mbushja": s.Density = Limit(value, 0, 100); break;
@@ -65,8 +123,11 @@ public sealed class Settings
         {
             System.IO.File.WriteAllLines(File, new[]
             {
-                "stili=" + (int)Look, "ngjyra=" + Color, "levizja=" + Feel, "madhesia=" + Size, "resize=" + ResizeSize,
-                "mbushja=" + Density, "hija=" + Shadow, "lekundja=" + Wobble, "nefoto=" + (Shared ? 1 : 0)
+                "stili=" + (int)Look, "ngjyra=" + Color, "levizja=" + Feel, "rrota=" + Wheel, "madhesia=" + Size, "resize=" + ResizeSize,
+                "mbushja=" + Density, "hija=" + Shadow, "lekundja=" + Wobble, "nefoto=" + (Shared ? 1 : 0),
+                "efekti=" + (int)Effect, "fuqia=" + Power, "klikimi=" + (OnClick ? 1 : 0), "gjurma=" + (OnMove ? 1 : 0), "efektirrotes=" + (OnWheel ? 1 : 0),
+                "desktopi=" + (Desktop ? 1 : 0), "miu=" + (Touch ? 1 : 0), "skena=" + (int)Scene, "dimri=" + (int)Seasons[0], "pranvera=" + (int)Seasons[1], "vera=" + (int)Seasons[2], "vjeshta=" + (int)Seasons[3],
+                "ngjarjet=" + Stories, "sashpesh=" + Often, "sasia=" + Amount, "madhesiaskenes=" + SceneSize, "shpejtesia=" + SceneSpeed, "era=" + Wind, "dukshmeria=" + Opacity, "bateria=" + (SaveBattery ? 1 : 0)
             });
         }
         catch (IOException) { }
@@ -156,9 +217,10 @@ sealed class Tray : ApplicationContext
 {
     readonly NotifyIcon icon = new NotifyIcon();
     readonly Glider glider = new Glider();
+    readonly DesktopShow desktop = new DesktopShow();
     readonly HotkeyWindow hotkey;
     readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
-    readonly MenuItem pause;
+    readonly MenuItem pause, scene;
     SettingsWindow window;
     bool pin, wasPaused;
 
@@ -170,11 +232,22 @@ sealed class Tray : ApplicationContext
     {
         this.pin = pin;
         Settings = Settings.Load();
+        scene = new MenuItem("Animacioni në desktop", delegate
+        {
+            Settings.Desktop = !Settings.Desktop;
+            Settings.Save();
+            Apply();
+            if (window != null)
+            {
+                window.Invalidate();
+            }
+        });
         pause = new MenuItem("Pauzë\tCtrl+Alt+F12", delegate { Paused = !Paused; });
         icon.ContextMenu = new ContextMenu(new[]
         {
             new MenuItem("Cilësimet…", delegate { Open(); }) { DefaultItem = true },
             pause,
+            scene,
             new MenuItem("-"),
             new MenuItem("Dil krejt nga programi", delegate { ExitThread(); })
         });
@@ -238,7 +311,11 @@ sealed class Tray : ApplicationContext
     public void Apply()
     {
         glider.Apply(Settings);
+        desktop.Apply(Settings);
+        scene.Checked = Settings.Desktop;
     }
+
+    public void ShowEffect() { glider.ShowEffect(); }
 
     void Open()
     {
@@ -256,7 +333,11 @@ sealed class Tray : ApplicationContext
     }
 
     void PreferenceChanged(object sender, UserPreferenceChangedEventArgs e) { glider.Reload = true; }
-    void DisplayChanged(object sender, EventArgs e) { glider.Reload = true; }
+    void DisplayChanged(object sender, EventArgs e)
+    {
+        glider.Reload = true;
+        desktop.Rebuild();
+    }
 
     protected override void ExitThreadCore()
     {
@@ -264,6 +345,7 @@ sealed class Tray : ApplicationContext
         SystemEvents.UserPreferenceChanged -= PreferenceChanged;
         SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         glider.Stop();
+        desktop.Stop();
         hotkey.Dispose();
         icon.Visible = false;
         icon.Dispose();
@@ -289,21 +371,31 @@ static class Preview
         var glass = new Glass { Look = s.Look, Color = s.Color, Density = s.Density, Shadow = s.Shadow, Instant = true };
         Shape shape = shapes[kind];
         int width = image.Width, height = image.Height, side = Glass.SideFor(scale);
-        BitmapData data = image.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        BitmapData data = image.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
         var pixels = new int[width * height];
         Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
-        var behind = new Snapshot { Width = width, Height = height, Pixels = (int[])pixels.Clone() };
+        image.UnlockBits(data);
+        var behind = new Snapshot { Width = width, Height = height, Pixels = pixels };
         // shigjeta e ka piken e klikimit ne cep, ndaj qendra e pamjes matet nga mesi i figures (15, 15)
         double middle = kind == 0 ? 11.5 : 15, middleY = middle;
         var pose = new Pose { X = x + (shape.HotX - middle) * scale, Y = y + (shape.HotY - middleY) * scale, Scale = scale };
         var drawn = new int[side * side];
         glass.Render(shape, shape, 1, pose, behind, drawn, side);
-        int left = (int)Math.Floor(pose.X) - side / 2, top = (int)Math.Floor(pose.Y) - side / 2;
-        for (int j = Math.Max(0, -top); j < Math.Min(side, height - top); j++)
+        Over(image, drawn, new Rectangle((int)Math.Floor(pose.X) - side / 2, (int)Math.Floor(pose.Y) - side / 2, side, side));
+    }
+
+    /// <summary>Vendos nje figure te vizatuar (rreshta me gjeresi sa area.Width) mbi ate qe eshte tashme.</summary>
+    public static void Over(Bitmap image, int[] drawn, Rectangle area)
+    {
+        int width = image.Width, height = image.Height, left = area.X, top = area.Y;
+        BitmapData data = image.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+        var pixels = new int[width * height];
+        Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+        for (int j = Math.Max(0, -top); j < Math.Min(area.Height, height - top); j++)
         {
-            for (int i = Math.Max(0, -left); i < Math.Min(side, width - left); i++)
+            for (int i = Math.Max(0, -left); i < Math.Min(area.Width, width - left); i++)
             {
-                int over = drawn[j * side + i], at = (top + j) * width + left + i, under = pixels[at], keep = 255 - (int)((uint)over >> 24), sum = 0;
+                int over = drawn[j * area.Width + i], at = (top + j) * width + left + i, under = pixels[at], keep = 255 - (int)((uint)over >> 24), sum = 0;
                 for (int shift = 0; shift < 32; shift += 8)
                 {
                     sum |= Math.Min(255, (over >> shift & 255) + (under >> shift & 255) * keep / 255) << shift;
@@ -444,10 +536,19 @@ static class Preview
 sealed class SettingsWindow : Form
 {
     /// <summary>Permasat e hartes se dritares; ne ekran shumezohen me shkallen e monitorit.</summary>
-    const int MapWidth = 880, MapHeight = 668;
+    const int MapWidth = 880, MapHeight = 712;
     static readonly string[] Looks = { "Xham", "Xham i errët", "Me ngjyrë", "Neon", "Metal", "I bardhë", "I zi", "Kursori im" };
     static readonly int[] Colors = { 0x3B82F6, 0x8B5CF6, 0xEC4899, 0xEF4444, 0xF59E0B, 0x22C55E, 0x14B8A6, 0xC8CDD6 };
-    static readonly string[] Feels = { "Pa vonesë", "E butë", "E lëngshme" };
+    static readonly string[] Feels = { "Pa vonesë", "E butë", "E lëngshme" }, Wheels = { "Ikonë", "Lëvizje", "Fikur" };
+    static readonly string[] EffectNames = { "Sipas modit", "Ujë", "Valë", "Shkëndija", "Dritë", "Borë", "Tym", "Fikur" };
+    static readonly string[] Pages = { "Kursori", "Animacionet", "Desktopi", "Stinët dhe ngjarjet", "Të përgjithshme" }, SceneNames = { "Sipas stinës", "Borë", "Petale", "Xixëllonja", "Gjethe", "Shi", "Fishekzjarre" };
+    static readonly string[] SeasonNames = { "Dimër", "Pranverë", "Verë", "Vjeshtë" };
+    static readonly string[] StoryNames = { "Dordoleci i borës", "Makina e borës", "Lulet dhe flutura", "Iriqi me fener", "Gjethet dhe iriqi", "Uji dhe varka", "Urimi i Vitit të Ri", "Fëmija në veprim" };
+    static readonly string[] StoryNotes =
+    {
+        "Borë: mblidhet poshtë dhe e mbulon dordolecin", "Borë: kur mbushet, vjen e largon borën", "Petale: lulet hapen kur i viziton flutura",
+        "Xixëllonja: kalon nëpër bar natën", "Gjethe: grumbullohen dhe iriqi i shpërndan", "Shi: uji ngrihet, kalon varka, pastaj zbrazet", "Fishekzjarre: e shkruajnë shkëndijat", "Ndërton dordolecin, vadit, mbledh gjethe, kërcen në ujë"
+    };
 
     /// <summary>Nje gje qe klikohet: ku eshte, si vizatohet dhe çfare ben.</summary>
     sealed class Item
@@ -460,11 +561,16 @@ sealed class SettingsWindow : Form
         public Action<int> Nudge;
         public bool Drags;
         public Func<bool> Enabled = () => true;
+        /// <summary>Skeda ku shihet; -1 = ne te gjitha.</summary>
+        public int Page = -1;
     }
 
     readonly Tray tray;
     readonly List<Item> items = new List<Item>();
-    readonly Dictionary<Look, Bitmap> tiles = new Dictionary<Look, Bitmap>();
+    readonly Dictionary<int, Bitmap> tiles = new Dictionary<int, Bitmap>(); // stilet, pastaj animacionet nga EffectTile
+    const int EffectTile = 100, SceneTile = 200;
+    int page;
+    static int lastPage; // dritarja hapet te skeda ku u mbyll
     readonly bool lightTheme;
     readonly Color back, card, text, faint, edge, accent;
     Bitmap stage;
@@ -570,52 +676,151 @@ sealed class SettingsWindow : Form
 
     void Build()
     {
+        page = lastPage;
         Toggle(new Rectangle(690, 24, 166, 36), "Aktiv", () => !tray.Paused, on => tray.Paused = !on);
+        for (int i = 0; i < Pages.Length; i++)
+        {
+            int index = i;
+            Choice(new Rectangle(24 + i * 167, 76, 164, 34), Pages[i], () => page == index, () => { page = lastPage = index; focus = -1; Invalidate(); });
+        }
+        Button(new Rectangle(24, 664, 150, 32), "Kthe fillestaret", () => { tray.Reset(); Changed(); S.Save(); });
+        Button(new Rectangle(706, 664, 150, 32), "Vazhdo në prapavijë", Close);
 
+        BuildPage(0, BuildCursor);
+        BuildPage(1, BuildEffects);
+        BuildPage(2, BuildDesktop);
+        BuildPage(3, BuildStories);
+        BuildPage(4, BuildGeneral);
+    }
+
+    void BuildPage(int number, Action build)
+    {
+        int first = items.Count;
+        build();
+        for (int i = first; i < items.Count; i++)
+        {
+            items[i].Page = number;
+        }
+    }
+
+    /// <summary>A shihet tani dhe a mund te perdoret.</summary>
+    bool Ready(Item item) { return OnPage(item) && item.Enabled(); }
+
+    bool OnPage(Item item) { return item.Page < 0 || item.Page == page; }
+
+    void BuildCursor()
+    {
         for (int i = 0; i < Looks.Length; i++)
         {
-            Tile(new Rectangle(24 + i % 4 * 102, 254 + i / 4 * 100, 94, 92), (Look)i);
+            var look = (Look)i;
+            Tile(new Rectangle(24 + i % 4 * 102, 290 + i / 4 * 100, 94, 92), Looks[i], 62, i, () => S.Look == look, () => S.Look = look, (w, h) => DrawTile(look, w, h));
         }
         for (int i = 0; i < Colors.Length; i++)
         {
-            Swatch(new Rectangle(24 + i * 51, 490, 34, 34), Colors[i]);
+            Swatch(new Rectangle(24 + i * 51, 520, 34, 34), Colors[i]);
         }
         for (int i = 0; i < Feels.Length; i++)
         {
-            Segment(new Rectangle(24 + i * 134, 570, 132, 36), i);
+            int index = i;
+            Segment(new Rectangle(24 + i * 134, 596, 130, 36), Feels[i], () => S.Feel == index, () => S.Feel = index);
         }
 
         Func<bool> drawn = () => S.Look != Look.Own, glass = () => Glass.Sees(S.Look);
-        Slider(226, "Madhësia e kursorit", "%", 60, 200, () => S.Size, v => S.Size = v, drawn);
-        Slider(276, "Madhësia e shenjave resize", "%", 60, 160, () => S.ResizeSize, v => S.ResizeSize = v, drawn);
-        Slider(326, "Mbushja e xhamit", "", 0, 100, () => S.Density, v => S.Density = v, glass);
-        Slider(376, "Hija dhe drita përreth", "", 0, 100, () => S.Shadow, v => S.Shadow = v, drawn);
-        Slider(426, "Lëkundja në lëvizje", "", 0, 100, () => S.Wobble, v => S.Wobble = v, drawn);
-
-        Toggle(new Rectangle(460, 486, 396, 36), "Nise bashkë me Windows-in", () => Startup.WithWindows, on => Startup.WithWindows = on);
-        Toggle(new Rectangle(460, 526, 396, 36), "Mbaje ikonën gjithmonë pranë orës", () => Startup.Pinned, on => Startup.Pinned = on);
-        Toggle(new Rectangle(460, 566, 396, 36), "Shfaqe xhamin në foto dhe ndarje ekrani", () => S.Shared, on => { S.Shared = on; Changed(); S.Save(); });
-        items[items.Count - 1].Enabled = glass;
-
-        Button(new Rectangle(24, 622, 150, 32), "Kthe fillestaret", () => { tray.Reset(); Changed(); S.Save(); });
-        Button(new Rectangle(706, 622, 150, 32), "Vazhdo në prapavijë", Close);
+        Slider(460, 266, 396, "Madhësia e kursorit", "%", 60, 200, () => S.Size, v => S.Size = v, drawn);
+        Slider(460, 316, 396, "Madhësia e shenjave resize", "%", 60, 160, () => S.ResizeSize, v => S.ResizeSize = v, drawn);
+        Slider(460, 366, 396, "Mbushja e xhamit", "", 0, 100, () => S.Density, v => S.Density = v, glass);
+        Slider(460, 416, 396, "Hija dhe drita përreth", "", 0, 100, () => S.Shadow, v => S.Shadow = v, drawn);
+        Slider(460, 466, 396, "Lëkundja në lëvizje", "", 0, 100, () => S.Wobble, v => S.Wobble = v, drawn);
     }
 
-    void Tile(Rectangle box, Look look)
+    void BuildEffects()
+    {
+        for (int i = 0; i < EffectNames.Length; i++)
+        {
+            var effect = (Effect)i;
+            Tile(new Rectangle(24 + i % 4 * 211, 150 + i / 4 * 136, 199, 126), EffectNames[i], 98, EffectTile + i, () => S.Effect == effect,
+                () => { S.Effect = effect; tray.ShowEffect(); }, (w, h) => DrawEffect(effect, w, h));
+        }
+        Func<bool> moves = () => S.Effect != Effect.None;
+        Choose(new Rectangle(24, 456, 396, 36), "Kur klikoj", () => S.OnClick, on => S.OnClick = on, moves);
+        Choose(new Rectangle(24, 494, 396, 36), "Kur lëviz miun shpejt", () => S.OnMove, on => S.OnMove = on, moves);
+        Choose(new Rectangle(24, 532, 396, 36), "Kur rrotulloj rrotën", () => S.OnWheel, on => S.OnWheel = on, moves);
+        Slider(460, 434, 396, "Fuqia e animacioneve", "", 0, 100, () => S.Power, v => S.Power = v, moves);
+        for (int i = 0; i < Wheels.Length; i++)
+        {
+            int index = i;
+            Segment(new Rectangle(460 + i * 134, 528, 128, 36), Wheels[i], () => S.Wheel == index, () => S.Wheel = index);
+        }
+    }
+
+    void BuildDesktop()
+    {
+        Func<bool> shown = () => S.Desktop;
+        Choose(new Rectangle(24, 122, 396, 36), "Shfaqe në desktop, prapa ikonave", shown, on => S.Desktop = on);
+        Choose(new Rectangle(460, 122, 396, 36), "Luaj me miun: mblidh dhe hidh topa", () => S.Touch, on => S.Touch = on, shown);
+        for (int i = 0; i < SceneNames.Length; i++)
+        {
+            var scene = (Scene)i;
+            // zgjedhja e nje skene e ndez edhe animacionin
+            Tile(new Rectangle(24 + i % 4 * 211, 196 + i / 4 * 136, 199, 126), SceneNames[i], 98, SceneTile + i, () => S.Desktop && S.Scene == scene, () => { S.Scene = scene; S.Desktop = true; }, (w, h) => DrawScene(scene, w, h));
+        }
+        Slider(24, 512, 260, "Sasia", "", 0, 100, () => S.Amount, v => S.Amount = v, shown);
+        Slider(310, 512, 260, "Madhësia", "%", 50, 200, () => S.SceneSize, v => S.SceneSize = v, shown);
+        Slider(596, 512, 260, "Shpejtësia", "", 10, 100, () => S.SceneSpeed, v => S.SceneSpeed = v, shown);
+        Slider(24, 574, 260, "Era (majtas – djathtas)", "", -100, 100, () => S.Wind, v => S.Wind = v, shown);
+        Slider(310, 574, 260, "Dukshmëria", "%", 20, 100, () => S.Opacity, v => S.Opacity = v, shown);
+    }
+
+    void BuildStories()
+    {
+        Func<bool> shown = () => S.Desktop, seasonal = () => S.Desktop && S.Scene == Scene.Season;
+        for (int i = 0; i < SeasonNames.Length; i++)
+        {
+            int season = i;
+            for (int k = 1; k < SceneNames.Length; k++)
+            {
+                var scene = (Scene)k;
+                Segment(new Rectangle(108 + (k - 1) * 125, 176 + i * 40, 121, 34), SceneNames[k], () => S.Seasons[season] == scene, () => S.Seasons[season] = scene, seasonal);
+            }
+        }
+        for (int i = 0; i < StoryNames.Length; i++)
+        {
+            int bit = i;
+            Choose(new Rectangle(24 + i % 2 * 436, 396 + i / 2 * 50, 396, 34), StoryNames[i], () => S.Has(bit), on => S.Stories = on ? S.Stories | 1 << bit : S.Stories & ~(1 << bit), bit == 1 ? () => S.Desktop && S.Has(0) : shown);
+        }
+        Slider(24, 606, 832, "Sa shpesh vijnë", "", 5, 100, () => S.Often, v => S.Often = v, shown);
+    }
+
+    void BuildGeneral()
+    {
+        Toggle(new Rectangle(24, 156, 832, 36), "Nise bashkë me Windows-in", () => Startup.WithWindows, on => Startup.WithWindows = on);
+        Toggle(new Rectangle(24, 218, 832, 36), "Mbaje ikonën gjithmonë pranë orës", () => Startup.Pinned, on => Startup.Pinned = on);
+        Choose(new Rectangle(24, 280, 832, 36), "Shfaqe xhamin në foto dhe ndarje ekrani", () => S.Shared, on => S.Shared = on, () => Glass.Sees(S.Look));
+        Choose(new Rectangle(24, 342, 832, 36), "Ndalo animacionin e desktopit kur laptopi punon me bateri", () => S.SaveBattery, on => S.SaveBattery = on, () => S.Desktop);
+    }
+
+    /// <summary>Çeles qe ruhet te cilesimet.</summary>
+    void Choose(Rectangle box, string label, Func<bool> get, Action<bool> set, Func<bool> enabled = null)
+    {
+        Toggle(box, label, get, on => { set(on); Changed(); S.Save(); }, enabled);
+    }
+
+    /// <summary>Nje figure me emer poshte; tall = lartesia e figures, key = vendi i saj te tiles.</summary>
+    void Tile(Rectangle box, string label, int tall, int key, Func<bool> get, Action set, Func<int, int, Bitmap> draw)
     {
         items.Add(new Item
         {
             Box = box,
-            Press = x => { S.Look = look; Changed(); S.Save(); },
+            Press = x => { set(); Changed(); S.Save(); },
             Paint = (g, over) =>
             {
                 Rectangle at = Real(box);
                 Bitmap picture;
-                if (!tiles.TryGetValue(look, out picture))
+                if (!tiles.TryGetValue(key, out picture))
                 {
-                    tiles[look] = picture = DrawTile(look, at.Width, (int)(62 * unit));
+                    tiles[key] = picture = draw(at.Width, (int)(tall * unit));
                 }
-                bool chosen = S.Look == look;
+                bool chosen = get();
                 using (GraphicsPath shape = Round(at, 10 * unit))
                 {
                     Fill(g, shape, card);
@@ -625,12 +830,60 @@ sealed class SettingsWindow : Form
                     g.Clip = before;
                     Line(g, shape, chosen ? accent : over ? faint : edge, chosen ? 2.4f : 1);
                 }
-                Write(g, Looks[(int)look], small, chosen ? text : faint, new Rectangle(box.X, box.Y + 63, box.Width, 27), true);
+                Write(g, label, small, chosen ? text : faint, new Rectangle(box.X, box.Y + tall + 1, box.Width, box.Height - tall - 3), true);
             }
         });
     }
 
-    Bitmap DrawTile(Look look, int width, int height)
+    /// <summary>Nje çast i klikimit, me te njejtin kod si animacioni i gjalle.</summary>
+    Bitmap DrawEffect(Effect effect, int width, int height)
+    {
+        Bitmap image = Ground(width, height);
+        int x = width * 45 / 100, y = height * (Effects.For(Chosen(effect)) == Effect.Water ? 62 : 45) / 100;
+        var effects = new Effects(7);
+        effects.Apply(Chosen(effect));
+        effects.Step(0.001, x, y, 0.85 * unit);
+        effects.Press(x, y);
+        for (int i = 0; i < 11; i++)
+        {
+            effects.Step(0.016, x, y, 0.85 * unit);
+        }
+        var pixels = new int[Effects.MaxWidth * Effects.MaxHeight];
+        Rectangle area = effects.Render(pixels);
+        Preview.Over(image, pixels, area);
+        Preview.Draw(image, 0, new Settings { Look = S.Look, Color = S.Color, Density = S.Density, Shadow = S.Shadow }, 0.85 * unit, x + (int)(9 * unit), y + (int)(10 * unit));
+        return image;
+    }
+
+    /// <summary>Skena ne te vogel, ne nje çast kur ngjarja e saj ka nisur.</summary>
+    Bitmap DrawScene(Scene scene, int width, int height)
+    {
+        var image = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+        using (var g = Graphics.FromImage(image))
+        using (var sky = new LinearGradientBrush(new Rectangle(0, 0, width, height), Color.FromArgb(38, 52, 92), Color.FromArgb(112, 128, 172), 90f))
+        {
+            g.FillRectangle(sky, 0, 0, width, height);
+        }
+        var s = new Settings { Scene = scene, Amount = 100, Opacity = 100 };
+        S.Seasons.CopyTo(s.Seasons, 0);
+        Scene real = Scenery.For(s, DateTime.Now);
+        // figurat jane me te medha se ne ekran, perndryshe ne kaq pak vend s'do te dalloheshin
+        var small_ = new Scenery(width, height, height, 0.42 * unit, 11);
+        s.Amount = real == Scene.Rain || real == Scene.Snow ? 100 : 60;
+        bool fire = real == Scene.Fireworks;
+        s.Stories = fire ? 0 : 127;
+        for (int i = 0; i < (fire ? 95 : 1400); i++)
+        {
+            small_.Step(fire ? 0.03 : real == Scene.Petals ? 0.05 : 0.1, real, s);
+        }
+        small_.Render(s);
+        Preview.Over(image, small_.Pixels, new Rectangle(0, 0, width, height));
+        return image;
+    }
+
+    Settings Chosen(Effect effect) { return new Settings { Effect = effect, Look = S.Look, Color = S.Color, Feel = S.Feel }; }
+
+    Bitmap Ground(int width, int height)
     {
         var image = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(image))
@@ -644,6 +897,12 @@ sealed class SettingsWindow : Form
                 g.DrawLine(stripes, x, height, x + height, 0);
             }
         }
+        return image;
+    }
+
+    Bitmap DrawTile(Look look, int width, int height)
+    {
+        Bitmap image = Ground(width, height);
         var s = new Settings { Look = look, Color = S.Color, Density = S.Density, Shadow = S.Shadow };
         Preview.Draw(image, 0, s, 1.45 * unit, width * 31 / 100, height / 2);
         Preview.Draw(image, look == Look.Own ? 2 : 5, s, 1.25 * unit, width * 71 / 100, height / 2);
@@ -678,28 +937,35 @@ sealed class SettingsWindow : Form
         });
     }
 
-    void Segment(Rectangle box, int index)
+    void Segment(Rectangle box, string label, Func<bool> get, Action set, Func<bool> enabled = null)
     {
+        Choice(box, label, get, () => { set(); Changed(); S.Save(); }, enabled);
+    }
+
+    void Choice(Rectangle box, string label, Func<bool> get, Action press, Func<bool> enabled = null)
+    {
+        Func<bool> able = enabled ?? (() => true);
         items.Add(new Item
         {
             Box = box,
-            Press = x => { S.Feel = index; Changed(); S.Save(); },
+            Enabled = able,
+            Press = x => press(),
             Paint = (g, over) =>
             {
-                bool chosen = S.Feel == index;
+                bool chosen = get();
                 using (GraphicsPath shape = Round(Real(box), 8 * unit))
                 {
-                    Fill(g, shape, chosen ? accent : card);
-                    Line(g, shape, chosen ? accent : over ? faint : edge, 1);
+                    Fill(g, shape, chosen && able() ? accent : card);
+                    Line(g, shape, chosen ? able() ? accent : faint : over ? faint : edge, 1);
                 }
-                Write(g, Feels[index], plain, chosen ? Color.White : text, box, true);
+                Write(g, label, plain, !able() ? faint : chosen ? Color.White : text, box, true);
             }
         });
     }
 
-    void Slider(int top, string label, string sign, int low, int high, Func<int> get, Action<int> set, Func<bool> enabled)
+    void Slider(int left_, int top, int wide, string label, string sign, int low, int high, Func<int> get, Action<int> set, Func<bool> enabled)
     {
-        var box = new Rectangle(460, top, 396, 46);
+        var box = new Rectangle(left_, top, wide, 46);
         Action<int> change = value =>
         {
             value = Math.Max(low, Math.Min(high, value));
@@ -740,9 +1006,10 @@ sealed class SettingsWindow : Form
         });
     }
 
-    void Toggle(Rectangle box, string label, Func<bool> get, Action<bool> set)
+    void Toggle(Rectangle box, string label, Func<bool> get, Action<bool> set, Func<bool> enabled = null)
     {
         var item = new Item { Box = box };
+        item.Enabled = enabled ?? item.Enabled;
         item.Press = x => { set(!get()); Invalidate(); };
         item.Paint = (g, over) =>
         {
@@ -789,15 +1056,62 @@ sealed class SettingsWindow : Form
 
         Write(g, "Kursori i butë", big, text, new Rectangle(24, 14, 400, 34), false);
         Write(g, tray.Paused ? "Në pauzë: po shihni kursorin e zakonshëm. Ctrl+Alt+F12 e nis përsëri." : "Ndryshimet shihen menjëherë, edhe te kursori juaj.", small, faint, new Rectangle(24, 46, 500, 22), false);
-        PaintStage(g, new Rectangle(24, 80, 832, 128));
-        Write(g, "Stili", bold, text, new Rectangle(24, 222, 200, 26), false);
-        Write(g, "Ngjyra (për Me ngjyrë, Neon dhe Metal)", bold, text, new Rectangle(24, 458, 400, 26), false);
-        Write(g, "Lëvizja", bold, text, new Rectangle(24, 538, 200, 26), false);
-        Write(g, "Kursori vazhdon edhe kur e mbyllni dritaren. Ctrl+Alt+F12 e ndal dhe e nis.", small, faint, new Rectangle(190, 622, 500, 32), true);
+        Action<string, int, int> title = (words, x, y) => Write(g, words, bold, text, new Rectangle(x, y, 500, 26), false);
+        Action<string, int, int, int, int> note = (words, x, y, w, h) => Write(g, words, small, faint, new Rectangle(x, y, w, h), false);
+        switch (page)
+        {
+            case 0:
+                PaintStage(g, new Rectangle(24, 122, 832, 128));
+                title("Stili", 24, 260);
+                title("Ngjyra (për Me ngjyrë, Neon dhe Metal)", 24, 490);
+                title("Lëvizja", 24, 566);
+                break;
+            case 1:
+                title("Çfarë del rreth kursorit", 24, 120);
+                title("Kur del", 24, 426);
+                title("Kursori kur rrotulloni rrotën", 460, 496);
+                Write(g, "Sipas modit: e lëngshme dhe me ngjyrë = ujë, xham = valë, neon = dritë, metal = shkëndija, i bardhë = borë, i zi = tym.", small, faint, new Rectangle(24, 592, 832, 26), false);
+                break;
+            case 2:
+                title("Skena", 24, 164);
+                note("Ndalet vetë kur dritaret e", 596, 578, 260, 22);
+                note("mbulojnë desktopin.", 596, 598, 260, 22);
+                break;
+            case 3:
+                title("Çfarë del në secilën stinë", 24, 120);
+                note("Vlen kur te Desktopi është zgjedhur skena Sipas stinës.", 24, 144, 832, 24);
+                for (int i = 0; i < SeasonNames.Length; i++)
+                {
+                    bool current = i == Scenery.SeasonOf(DateTime.Now);
+                    Write(g, SeasonNames[i], current ? bold : plain, S.Desktop && S.Scene == Scene.Season ? text : faint, new Rectangle(24, 176 + i * 40, 82, 34), false);
+                }
+                title("Ngjarjet", 24, 346);
+                note("Secila del vetëm në skenën e vet.", 24, 370, 832, 22);
+                for (int i = 0; i < StoryNotes.Length; i++)
+                {
+                    note(StoryNotes[i], 24 + i % 2 * 436, 424 + i / 2 * 50, 350, 18);
+                }
+                break;
+            case 4:
+                title("Programi", 24, 124);
+                note("Kursori dhe animacionet nisen vetë kur ndizni kompjuterin.", 24, 188, 780, 20);
+                note("Përndryshe Windows-i mund ta fshehë te shigjeta ^.", 24, 250, 780, 20);
+                note("Vetëm për stilet e xhamit. Kur është ndezur, xhami nuk e thyen më sfondin.", 24, 312, 780, 20);
+                note("Kur e lidhni në rrymë, vazhdon vetë.", 24, 374, 780, 20);
+                title("Mirë të dihet", 24, 414);
+                note("Ctrl+Alt+F12 e ndal kursorin dhe e nis përsëri.", 24, 440, 832, 22);
+                note("Klik te ikona pranë orës hap këtë dritare; klik i djathtë → Dil krejt nga programi e mbyll.", 24, 464, 832, 22);
+                break;
+        }
+        Write(g, "Kursori vazhdon edhe kur e mbyllni dritaren. Ctrl+Alt+F12 e ndal dhe e nis.", small, faint, new Rectangle(190, 664, 500, 32), true);
 
         for (int i = 0; i < items.Count; i++)
         {
             Item item = items[i];
+            if (!OnPage(item))
+            {
+                continue;
+            }
             item.Paint(g, (i == hot || i == held) && item.Enabled());
             if (keys && i == focus)
             {
@@ -831,7 +1145,7 @@ sealed class SettingsWindow : Form
                     s.ResetClip();
                 }
             }
-            int[] kinds = S.Look == Look.Own ? new[] { 0, 1, 2 } : new[] { 0, 2, 1, 5, 3, 7, 6, Shape.Columns, Shape.Rows, Shape.Grab, Shape.Copy, Shape.Pan };
+            int[] kinds = S.Look == Look.Own ? new[] { 0, 1, 2 } : new[] { 0, 2, 1, 5, 3, 7, 6, Shape.Columns, Shape.Rows, Shape.Grab, Shape.Copy, Shape.WheelDown };
             double real = Settings.Scale(S.Size, Native.GetDpiForWindow(Handle));
             for (int i = 0; i < kinds.Length; i++)
             {
@@ -853,7 +1167,7 @@ sealed class SettingsWindow : Form
     int Under(Point at)
     {
         var map = new Point((int)(at.X / unit), (int)(at.Y / unit));
-        return items.FindIndex(i => i.Box.Contains(map) && i.Enabled());
+        return items.FindIndex(i => i.Box.Contains(map) && Ready(i));
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -928,20 +1242,20 @@ sealed class SettingsWindow : Form
                 {
                     focus = (focus + (key == Keys.Tab ? 1 : items.Count - 1) + (focus < 0 && key != Keys.Tab ? 1 : 0)) % items.Count;
                 }
-                while (!items[focus].Enabled());
+                while (!Ready(items[focus]));
                 keys = true;
                 Invalidate();
                 return true;
             case Keys.Space:
             case Keys.Enter:
-                if (focus >= 0 && !items[focus].Drags && items[focus].Enabled())
+                if (focus >= 0 && !items[focus].Drags && Ready(items[focus]))
                 {
                     items[focus].Press(0);
                 }
                 return true;
             case Keys.Left:
             case Keys.Right:
-                if (focus >= 0 && items[focus].Nudge != null && items[focus].Enabled())
+                if (focus >= 0 && items[focus].Nudge != null && Ready(items[focus]))
                 {
                     items[focus].Nudge(key == Keys.Left ? -1 : 1);
                 }

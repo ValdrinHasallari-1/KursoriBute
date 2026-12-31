@@ -58,7 +58,7 @@ public sealed class Glass
 
     // figura e ketij kuadri: ajo e reja, e perzier me te meparshmen gjate kalimit
     Shape shape, old;
-    float mix, swell;
+    float mix, drop, dropX, dropY;
 
     /// <summary>Skaji i ka arritur ngjyrat e sfondit; perndryshe duhet edhe nje kuader.</summary>
     public bool Settled { get; private set; }
@@ -71,7 +71,10 @@ public sealed class Glass
         float d = shape.At(x + shape.HotX, y + shape.HotY);
         if (old != null)
         {
-            d = d * mix + old.At(x + old.HotX, y + old.HotY) * (1 - mix) - swell;
+            d = d * mix + old.At(x + old.HotX, y + old.HotY) * (1 - mix);
+            // ne mes te kalimit te dyja shkrihen ne nje pike uji, qe te mos duket nje figure e thyer
+            float px = x - dropX, py = y - dropY;
+            d += ((float)Math.Sqrt(px * px + py * py) - 7.5f - d) * drop;
         }
         return d;
     }
@@ -85,7 +88,9 @@ public sealed class Glass
         shape = to;
         old = blend < 1 && from != to ? from : null;
         mix = (float)blend;
-        swell = 6 * mix * (1 - mix); // pa kete, mes dy figurave te holla do te mbetej vetem nje pike e vogel
+        drop = 3.2f * mix * (1 - mix);
+        dropX = 0.75f * (14 - to.HotX * mix - from.HotX * (1 - mix));
+        dropY = 0.75f * (14 - to.HotY * mix - from.HotY * (1 - mix));
         float fine = to.Thin ? 1 : 0; // 1 per figurat e holla
         if (old != null)
         {
@@ -490,6 +495,56 @@ sealed class Surface : IDisposable
         var size = new Size(Width, Height);
         var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 };
         Native.UpdateLayeredWindow(window, IntPtr.Zero, ref to, ref size, dc, ref from, 0, ref blend, 2);
+    }
+
+    /// <summary>Shfaq vetem nje pjese: area = vendi ne ekran, pixels = rreshtat e saj njeri pas tjetrit.</summary>
+    public void Present(IntPtr window, Rectangle area, int[] pixels)
+    {
+        Native.GdiFlush();
+        for (int row = 0; row < area.Height; row++)
+        {
+            Marshal.Copy(pixels, row * area.Width, IntPtr.Add(bits, row * Width * 4), area.Width);
+        }
+        Point to = area.Location, from = new Point(0, 0);
+        Size size = area.Size;
+        var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 };
+        Native.UpdateLayeredWindow(window, IntPtr.Zero, ref to, ref size, dc, ref from, 0, ref blend, 2);
+    }
+
+    /// <summary>Kopjon vetem keto pjese nga nje figure me te njejtat permasa.</summary>
+    public void Write(int[] pixels, System.Collections.Generic.List<Rectangle> parts)
+    {
+        Native.GdiFlush();
+        foreach (Rectangle part in parts)
+        {
+            for (int y = part.Top; y < part.Bottom; y++)
+            {
+                Marshal.Copy(pixels, y * Width + part.X, IntPtr.Add(bits, (y * Width + part.X) * 4), part.Width);
+            }
+        }
+    }
+
+    /// <summary>Si Write, por figura eshte pjesa place e nje fotoje me te madhe.</summary>
+    public void Take(int[] world, int worldWidth, Rectangle place, System.Collections.Generic.List<Rectangle> parts)
+    {
+        Native.GdiFlush();
+        foreach (Rectangle one in parts)
+        {
+            Rectangle part = Rectangle.Intersect(one, place);
+            for (int y = part.Top; y < part.Bottom && part.Width > 0; y++)
+            {
+                Marshal.Copy(world, y * worldWidth + part.X, IntPtr.Add(bits, ((y - place.Y) * Width + part.X - place.X) * 4), part.Width);
+            }
+        }
+    }
+
+    /// <summary>Shfaq te gjithe figuren pa e levizur dritaren.</summary>
+    public void Show(IntPtr window)
+    {
+        var from = new Point(0, 0);
+        var size = new Size(Width, Height);
+        var blend = new Native.BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 };
+        Native.UpdateLayeredWindow(window, IntPtr.Zero, IntPtr.Zero, ref size, dc, ref from, 0, ref blend, 2);
     }
 
     public void Dispose()
